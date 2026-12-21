@@ -1,0 +1,50 @@
+'use strict';
+// The only bridge between the UI and the app. Exposes a small, fixed API.
+const { contextBridge, ipcRenderer } = require('electron');
+
+const call = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
+
+contextBridge.exposeInMainWorld('api', {
+  getState: call('state:get'),
+  saveProfile: call('profile:save'),
+  pickCv: call('cv:pick'),
+  saveMail: call('mail:save'),
+  saveSchedule: call('schedule:save'),
+  saveSources: call('sources:save'),
+  finishOnboarding: call('onboard:done'),
+  runNow: call('run:now'),
+  revealJob: call('job:reveal'),
+  openJob: call('job:open'),
+  markJob: call('job:mark'),
+  jadaratLogin: call('jadarat:login'),
+  exportXlsx: call('export:xlsx'),
+  stopRun: call('run:stop'),
+  testApply: call('li:testApply'),
+  liProfRead: call('liprof:read'),
+  liProfSavePhoto: call('liprof:savePhoto'),
+  liProfApply: call('liprof:apply'),
+  quitApp: call('app:quit'),
+  chromeToken: call('chrome:token'),
+  chromeNewToken: call('chrome:newToken'),
+  chromeFolder: call('chrome:folder'),
+  linkedinLogin: call('linkedin:login'),
+  xLogin: call('x:login'),
+  saveLinkedIn: call('linkedin:save'),
+  openLinkedInProfile: call('linkedin:openProfile'),
+  saveAi: call('ai:save'),
+  sendReply: call('reply:send'),
+  replyDone: call('reply:done'),
+  replyOpen: call('reply:open'),
+  draftReply: call('reply:draft'),
+  parseCv: call('cv:parse'),
+  saveCv: call('cv:save'),
+  improveCv: call('cv:improve'),
+  buildCv: call('cv:build'),
+  previewCv: call('cv:preview'),
+  liSuggest: call('li:suggest'),
+  openExcel: call('excel:open'),
+  saveExcel: call('excel:save'),
+  openLink: call('link:open'),
+  wipeData: call('data:wipe'),
+  onProgress: (cb) => { ipcRenderer.removeAllListeners('progress'); ipcRenderer.on('progress', (_e, ev) => cb(ev)); }
+});
