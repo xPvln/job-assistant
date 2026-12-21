@@ -1,0 +1,21 @@
+'use strict';
+const assert = require('assert');
+const WebSocket = require('ws');
+const bridge = require('../src/main/bridge');
+bridge.start({ token: () => 'right_token_123' });
+const open = (origin) => new Promise((res) => { const ws = new WebSocket('ws://127.0.0.1:47123', { origin }); ws.on('open', () => res(ws)); ws.on('error', () => res(null)); ws.on('unexpected-response', () => res(null)); });
+const reply = (ws, msg) => new Promise((res) => { ws.on('message', (m) => res(JSON.parse(String(m)))); ws.on('close', () => res({ type: 'closed' })); ws.send(JSON.stringify(msg)); });
+(async () => {
+  await new Promise(r => setTimeout(r, 300));
+  assert.strictEqual(await open('https://evil.example'), null, 'web origin must be refused');
+  assert.strictEqual(await open(undefined), null, 'no origin must be refused');
+  const bad = await open('chrome-extension://abcdefghijklmnop');
+  assert.ok(bad);
+  assert.strictEqual((await reply(bad, { type: 'hello', token: 'wrong' })).type, 'denied');
+  assert.ok(!bridge.connected());
+  const good = await open('chrome-extension://abcdefghijklmnop');
+  assert.strictEqual((await reply(good, { type: 'hello', token: 'right_token_123' })).type, 'welcome');
+  assert.ok(bridge.connected());
+  good.close();
+  console.log('bridge: all tests passed'); process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
