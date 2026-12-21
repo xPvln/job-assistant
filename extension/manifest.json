@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "مساعد التوظيف · Job Assistant",
+  "short_name": "Job Assistant",
+  "version": "0.5.2",
+  "description": "يخلي برنامج «مساعد التوظيف» يقدّم لك من كروم حقك. يشتغل بس لما البرنامج مفتوح وأنت ربطته برمز.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "storage",
+    "alarms",
+    "debugger"
+  ],
+  "host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "مساعد التوظيف"
+  },
+  "icons": {
+    "128": "icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:47123 ws://127.0.0.1:47124 ws://127.0.0.1:47125 ws://127.0.0.1:47126"
+  }
+}
