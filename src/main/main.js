@@ -1,0 +1,489 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, dialog, shell, nativeImage, session, nativeTheme } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const store = require('./store');
+const engine = require('./engine');
+const scheduler = require('./scheduler');
+const mailer = require('./mailer');
+const jadarat = require('./sources/jadarat');
+const LI = require('./sources/linkedin');
+const ai = require('./ai');
+const cv = require('./cv');
+const bridge = require('./bridge');
+const xlsx = require('./xlsx');
+
+const APP_NAME = 'مساعد التوظيف';
+const ICON = path.join(__dirname, '..', '..', 'assets', 'icon.png');
+let win = null, tray = null, quitting = false;
+
+if (!app.requestSingleInstanceLock()) { app.exit(0); }
+// Every renderer (incl. site windows) runs in the OS sandbox. Skipped only when the
+// user/CI explicitly passes --no-sandbox (e.g. root in a container).
+if (!app.commandLine.hasSwitch('no-sandbox')) app.enableSandbox();
+app.on('second-instance', () => showWindow());
+app.setAppUserModelId('org.musaed.app');
+// Privacy: stop Chromium's own background calls to Google (component updater,
+// spell-check dictionary downloads, domain reliability, field trials, etc.).
+for (const sw of ['disable-component-update', 'disable-domain-reliability', 'disable-background-networking', 'disable-breakpad', 'no-pings', 'disable-sync'])
+  app.commandLine.appendSwitch(sw);
+app.commandLine.appendSwitch('disable-features', 'SpellCheckService,AutofillServerCommunication,MediaRouter,OptimizationHints,Translate,CertificateTransparencyComponentUpdater');
+
+function notify(title, body) {
+  try { if (Notification.isSupported()) new Notification({ title, body, icon: ICON }).show(); } catch {}
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1080, height: 760, minWidth: 880, minHeight: 620,
+    title: APP_NAME, icon: ICON, show: false, backgroundColor: '#0f1519',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
+      webviewTag: false, spellcheck: false, devTools: !app.isPackaged
+    }
+  });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win.show(); });
+  // Dev-only screenshot hook used by the test script (never active in packaged builds).
+  if (!app.isPackaged && process.env.MUSAED_SHOT) {
+    win.webContents.once('did-finish-load', () => setTimeout(async () => {
+      const img = await win.webContents.capturePage();
+      fs.writeFileSync(process.env.MUSAED_SHOT, img.toPNG());
+      quitting = true; app.quit();
+    }, Number(process.env.MUSAED_SHOT_DELAY || 1500)));
+  }
+  // The app UI never navigates or opens windows.
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+}
+
+function showWindow() { if (!win) createWindow(); win.show(); win.focus(); }
+
+function createTray() {
+  const img = nativeImage.createFromPath(ICON).resize({ width: 18, height: 18 });
+  tray = new Tray(img);
+  tray.setToolTip(APP_NAME);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'افتح ' + APP_NAME, click: showWindow },
+    { label: 'شغّل جولة تقديم الحين', click: () => engine.runNow({ notify, reason: 'tray' }) },
+    { type: 'separator' },
+    { label: 'إغلاق البرنامج', click: () => { quitting = true; app.quit(); } }
+  ]));
+  tray.on('click', showWindow);
+}
+
+function applyAutoStart() {
+  const s = store.get();
+  if (process.platform === 'linux') return;
+  try { app.setLoginItemSettings({ openAtLogin: !!s.schedule.autoStart, openAsHidden: true, args: ['--hidden'] }); } catch {}
+}
+
+// ---------- IPC (every handler validates its input) ----------
+const str = (v, max = 500) => (typeof v === 'string' ? v.slice(0, max) : '');
+const arr = (v, max = 40) => (Array.isArray(v) ? v.filter(x => typeof x === 'string').map(x => x.trim().slice(0, 80)).filter(Boolean).slice(0, max) : []);
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+
+const UI_URL = require('url').pathToFileURL(path.join(__dirname, '..', 'renderer', 'index.html')).href;
+// Keeps an always-current Excel copy of the tracker in the user's Documents folder.
+function autoExcelPath() { return path.join(app.getPath('documents'), 'مساعد التوظيف', 'تقديماتي.xlsx'); }
+function writeAutoExcel(force = false) {
+  const st = store.get();
+  if (!force && !st.excel.auto) return null;
+  const f = autoExcelPath();
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const tmp = f + '.tmp';
+    fs.writeFileSync(tmp, xlsx.jobsWorkbook(st.jobs, st.runs, st.replies));
+    fs.renameSync(tmp, f);
+    return f;
+  } catch { return null; } // e.g. the file is open in Excel (locked on Windows)
+}
+
+function extensionDir() { return app.isPackaged ? path.join(process.resourcesPath, 'extension') : path.join(__dirname, '..', '..', 'extension'); }
+
+function handle(ch, fn) {
+  ipcMain.handle(ch, async (e, ...args) => {
+    // Only the app's own UI page (top frame, local file) may call the main process.
+    const f = e.senderFrame;
+    if (!win || win.isDestroyed() || e.sender !== win.webContents || !f || f.parent || String(f.url).split('#')[0] !== UI_URL) throw new Error('blocked');
+    return fn(...args);
+  });
+}
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+function registerIpc() {
+  handle('state:get', () => ({ ...store.publicView(), chromeStatus: bridge.status(), running: engine.isRunning(), nextRun: scheduler.nextRun(store.get().schedule)?.toISOString() || null, platform: process.platform }));
+
+  handle('profile:save', (p) => {
+    p = obj(p);
+    store.update(s => {
+      Object.assign(s.profile, {
+        fullName: str(p.fullName, 120), email: str(p.email, 120), phone: str(p.phone, 40),
+        titles: arr(p.titles), exclude: arr(p.exclude), cities: arr(p.cities, 10),
+        maxYears: num(p.maxYears, 0, 40, 5), minSalary: num(p.minSalary, 0, 200000, 0),
+        subjectTemplate: str(p.subjectTemplate, 200) || s.profile.subjectTemplate,
+        bodyTemplate: str(p.bodyTemplate, 3000) || s.profile.bodyTemplate,
+        followupTemplate: str(p.followupTemplate, 3000) || s.profile.followupTemplate,
+        followupDays: num(p.followupDays, 0, 60, 14), dailyLimit: num(p.dailyLimit, 1, 60, 25),
+        yearsExp: num(p.yearsExp, 0, 50, 0), noticeDays: num(p.noticeDays, 0, 180, 0),
+        expectedSalary: str(String(p.expectedSalary ?? ''), 20).replace(/[^\d]/g, ''),
+        nationality: str(p.nationality, 60), degree: !!p.degree, sce: !!p.sce, driving: !!p.driving,
+        gender: ['m', 'f', ''].includes(p.gender) ? p.gender : '',
+        linkedinUrl: /^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(str(p.linkedinUrl, 200)) ? str(p.linkedinUrl, 200) : '',
+        about: str(p.about, 3000)
+      });
+    });
+    return true;
+  });
+
+  handle('cv:pick', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'اختر سيرتك الذاتية', properties: ['openFile'], filters: [{ name: 'PDF / Word', extensions: ['pdf', 'docx', 'doc'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const src = r.filePaths[0];
+    const stat = fs.statSync(src);
+    if (!stat.isFile()) throw new Error('اختر ملف');
+    if (stat.size > 8 * 1024 * 1024) throw new Error('الملف أكبر من 8 ميقا');
+    const ext = path.extname(src).toLowerCase();
+    if (!['.pdf', '.docx', '.doc'].includes(ext)) throw new Error('نوع الملف غير مدعوم');
+    // Check real file type by its first bytes (not just the extension).
+    const head = Buffer.alloc(8); const fd = fs.openSync(src, 'r');
+    try { fs.readSync(fd, head, 0, 8, 0); } finally { fs.closeSync(fd); }
+    const MAGIC = { '.pdf': [0x25, 0x50, 0x44, 0x46], '.docx': [0x50, 0x4b, 0x03, 0x04], '.doc': [0xd0, 0xcf, 0x11, 0xe0] };
+    if (!MAGIC[ext].every((b, i) => head[i] === b)) throw new Error('الملف تالف أو نوعه غير صحيح');
+    fs.mkdirSync(store.cvDir(), { recursive: true });
+    const name = 'cv-' + crypto.randomBytes(6).toString('hex') + ext;
+    fs.copyFileSync(src, path.join(store.cvDir(), name));
+    store.update(s => {
+      if (s.profile.cvFile) try { fs.rmSync(path.join(store.cvDir(), s.profile.cvFile), { force: true }); } catch {}
+      s.profile.cvFile = name; s.profile.cvName = path.basename(src).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120);
+    });
+    return path.basename(src).slice(0, 120);
+  });
+
+  handle('mail:save', async (m) => {
+    m = obj(m);
+    const user = str(m.user, 120).trim(); const pass = str(m.pass, 64).replace(/\s+/g, '');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(user)) throw new Error('الإيميل غير صحيح');
+    const cur = store.get().mail;
+    const candidate = { user, pass: pass || (cur.user === user ? cur.pass : '') };
+    if (!candidate.pass) throw new Error('اكتب كلمة مرور التطبيقات');
+    await mailer.verify(candidate);
+    store.update(s => { s.mail = candidate; });
+    return true;
+  });
+
+  handle('schedule:save', (sc) => {
+    sc = obj(sc);
+    store.update(s => {
+      s.schedule.days = Array.isArray(sc.days) ? [...new Set(sc.days.slice(0, 7).map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))] : s.schedule.days;
+      s.schedule.time = (typeof sc.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(sc.time)) ? sc.time : s.schedule.time;
+      s.schedule.autoStart = !!sc.autoStart;
+    });
+    applyAutoStart();
+    return true;
+  });
+
+  handle('sources:save', (src) => {
+    src = obj(src);
+    store.update(s => { for (const k of Object.keys(s.sources)) if (Object.prototype.hasOwnProperty.call(src, k)) s.sources[k] = !!src[k]; });
+    return true;
+  });
+
+  handle('onboard:done', () => { store.update(s => { s.onboarded = true; }); applyAutoStart(); return true; });
+
+  handle('run:now', () => { engine.runNow({ notify, reason: 'manual' }); return true; });
+
+  handle('job:reveal', async (id) => { const r = await engine.revealAndApply(str(id, 200)); writeAutoExcel(); return r; });
+  handle('job:open', (id) => { const j = store.get().jobs[str(id, 200)]; if (!j) return true; const u = j.extUrl || j.url; if (/^https:\/\/(www\.)?linkedin\.com\//.test(u)) shell.openExternal(u); else engine.openSite(u, j.title); return true; });
+  handle('job:mark', (id, status) => {
+    if (!['applied', 'skipped'].includes(status)) throw new Error('bad status');
+    const j = store.get().jobs[str(id, 200)];
+    if (j) engine.record(j, { status, method: status === 'applied' ? 'يدوي' : j.method, appliedAt: status === 'applied' ? new Date().toISOString() : j.appliedAt, reason: status === 'applied' ? 'قدّمت بنفسك' : 'تجاهلتها' });
+    writeAutoExcel();
+    return true;
+  });
+
+  handle('jadarat:login', () => { engine.openSite(jadarat.EXPLORE, 'سجّل دخولك في جدارات بنفاذ ثم أغلق النافذة'); return true; });
+
+
+  handle('chrome:token', () => store.get().chrome.token);
+  handle('chrome:newToken', () => { const t = bridge.newToken(); store.update(s => { s.chrome.token = t; }); bridge.disconnect(); return t; });
+  handle('chrome:folder', async () => { const err = await shell.openPath(extensionDir()); if (err) throw new Error(err); return extensionDir(); });
+  handle('app:quit', () => { quitting = true; app.quit(); return true; });
+
+  // ---- "Set up my LinkedIn"
+  const LP = require('./sources/liprofile');
+  const drivers = require('./drivers');
+  const SKILL_BANK = {
+    landscape: ['Landscape Design', 'Softscape', 'Hardscape', 'Irrigation Systems', 'Landscape Maintenance', 'Site Supervision', 'AutoCAD', 'Plant Health Care', 'Tree Planting', 'Quality Inspection', 'Project Coordination', 'HSE Compliance'],
+    agri: ['Agricultural Engineering', 'Crop Production', 'Irrigation Management', 'Soil Science', 'Greenhouse Management', 'Plant Protection', 'Precision Agriculture', 'Farm Management', 'GIS', 'Water Management', 'Quality Control', 'Report Writing'],
+    general: ['Project Management', 'Microsoft Excel', 'Team Leadership', 'Communication', 'Problem Solving', 'Time Management', 'Report Writing']
+  };
+  function ruleSuggestions(p, cur) {
+    const t = p.titles.find(x => /[a-z]/i.test(x)) || p.titles[0] || 'Engineer';
+    const cvd = p.cvData || {};
+    const pool = [...(cvd.skills || [])];
+    const tl = p.titles.join(' ').toLowerCase();
+    if (/landscape|تنسيق|حدائق/.test(tl)) pool.push(...SKILL_BANK.landscape);
+    if (/agri|زراع|irrigation|ري/.test(tl)) pool.push(...SKILL_BANK.agri);
+    pool.push(...SKILL_BANK.general);
+    const have = new Set((cur.skills || []).map(x => x.toLowerCase()));
+    const skills = [...new Set(pool)].filter(x => !have.has(x.toLowerCase())).slice(0, Math.max(0, 15 - have.size));
+    const top = [...(cvd.skills || []), ...pool].slice(0, 3).join(' | ');
+    const city = { 'الرياض': 'Riyadh', 'جدة': 'Jeddah', 'الدمام': 'Dammam' }[p.cities[0]] || p.cities[0] || 'Saudi Arabia';
+    const headline = `${t} | ${top} | ${city}`.slice(0, 220);
+    const about = cvd.summary || p.about || cur.about || '';
+    return { headline, about, skills };
+  }
+  handle('liprof:read', () => engine.exclusive(async () => {
+    if (!bridge.connected()) throw new Error('افتح كروم وتأكد إن الإضافة متصلة');
+    const st = store.get();
+    const d = drivers.chrome(bridge, st.profile.cvName);
+    try {
+      const cur = await LP.read(d);
+      let sug = ruleSuggestions(st.profile, cur);
+      if (ai.enabled(st.ai.keys)) {
+        const r = await ai.profileSuggestions(st.ai.keys, st.profile, JSON.stringify({ cv: st.profile.cvData, current: cur })).catch(() => null);
+        if (r) {
+          const have = new Set(cur.skills.map(x => x.toLowerCase()));
+          sug = { headline: str(r.headline, 220) || sug.headline, about: str(r.about, 2600) || sug.about, skills: (Array.isArray(r.skills) ? r.skills : []).map(x => str(x, 60)).filter(x => x && !have.has(x.toLowerCase())).slice(0, 12), tips: (Array.isArray(r.tips) ? r.tips : []).map(x => str(x, 200)).slice(0, 6) };
+        }
+      }
+      return { current: cur, audit: LP.audit(cur, st.profile), suggestions: sug };
+    } finally { await d.close(); }
+  }));
+  handle('liprof:savePhoto', (dataUrl, kind) => {
+    kind = kind === 'banner' ? 'banner' : 'photo';
+    if (typeof dataUrl !== 'string' || dataUrl.length > 12 * 1024 * 1024) throw new Error('صورة غير صالحة');
+    const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+    if (!m) throw new Error('صورة غير صالحة');
+    const buf = Buffer.from(m[1], 'base64');
+    if (buf.length > 8 * 1024 * 1024 || buf[0] !== 0xff || buf[1] !== 0xd8) throw new Error('صورة غير صالحة');
+    const dir = path.join(app.getPath('userData'), 'photos'); fs.mkdirSync(dir, { recursive: true });
+    const name = `${kind}-${crypto.randomBytes(6).toString('hex')}.jpg`;
+    fs.writeFileSync(path.join(dir, name), buf, { mode: 0o600 });
+    const prev = store.get().liPhotos?.[kind];
+    store.update(s => { s.liPhotos = { ...(s.liPhotos || {}), [kind]: name }; });
+    if (typeof prev === 'string' && /^(photo|banner)-[0-9a-f]{12}\.jpg$/.test(prev)) { try { fs.rmSync(path.join(dir, prev), { force: true }); } catch { } }
+    return true;
+  });
+  handle('liprof:apply', (plan) => engine.exclusive(async () => {
+    plan = obj(plan);
+    if (!bridge.connected()) throw new Error('افتح كروم وتأكد إن الإضافة متصلة');
+    const st = store.get();
+    const dir = path.join(app.getPath('userData'), 'photos');
+    const P = {
+      headline: str(plan.headline, 220).trim() || null,
+      about: str(plan.about, 2600).trim() || null,
+      skills: (Array.isArray(plan.skills) ? plan.skills : []).map(x => str(x, 80).trim()).filter(Boolean).slice(0, 12),
+      photo: plan.photo && st.liPhotos?.photo ? path.join(dir, st.liPhotos.photo) : null,
+      banner: plan.banner && st.liPhotos?.banner ? path.join(dir, st.liPhotos.banner) : null
+    };
+    const d = drivers.chrome(bridge, st.profile.cvName);
+    try { return await LP.apply(d, P, (t) => { if (win && !win.isDestroyed()) win.webContents.send('progress', { type: 'liprof', text: t }); }); }
+    finally { await d.close(); }
+  }));
+
+  handle('li:testApply', (url) => engine.testApply(str(url, 300).trim()));
+  handle('run:stop', () => { engine.stop(); return true; });
+
+  // ---- LinkedIn / X sign-in windows (the user types their own password there)
+  handle('linkedin:login', () => { engine.openSite('https://www.linkedin.com/login', 'سجّل دخولك في LinkedIn ثم سكّر النافذة', LI.PART); return true; });
+  handle('x:login', () => { engine.openSite('https://x.com/login', 'سجّل دخولك في X ثم سكّر النافذة'); return true; });
+  handle('linkedin:save', (o) => {
+    o = obj(o);
+    store.update(s => {
+      const L = s.linkedin;
+      for (const k of ['accepted', 'easyApply', 'external', 'connect', 'inbox', 'autoReply']) if (k in o) L[k] = !!o[k];
+      if (o.mode === 'safe' || o.mode === 'auto') L.mode = o.mode;
+      if ('perRun' in o) L.perRun = num(o.perRun, 1, 30, 15);
+      if ('applyDaily' in o) L.applyDaily = num(o.applyDaily, 1, 30, 15);
+      if ('connectPerRun' in o) L.connectPerRun = num(o.connectPerRun, 0, 15, 8);
+      if ('connectDaily' in o) L.connectDaily = num(o.connectDaily, 0, 15, 8);
+      if (o.resume === true) L.pauseUntil = '';
+    });
+    return true;
+  });
+  handle('linkedin:openProfile', () => { engine.openSite('https://www.linkedin.com/in/me/', 'بروفايلك في LinkedIn', LI.PART); return true; });
+
+  // ---- optional free AI keys
+  handle('ai:save', async (o) => {
+    o = obj(o);
+    const keys = { ...store.get().ai.keys };
+    for (const k of ai.ORDER) if (typeof o[k] === 'string') { const v = o[k].replace(/\s+/g, '').slice(0, 200); if (v && !/^[\x21-\x7e]+$/.test(v)) throw new Error('المفتاح فيه حروف غير صحيحة'); keys[k] = v; }
+    store.update(s => { s.ai.keys = keys; });
+    return ai.test(keys);
+  });
+
+  // ---- replies inbox
+  handle('reply:send', async (id, text) => {
+    id = str(id, 100); text = str(text, 4000).trim();
+    if (!text) throw new Error('اكتب الرد');
+    const r = store.get().replies.find(x => x.id === id);
+    if (!r) throw new Error('الرسالة غير موجودة');
+    return r.channel === 'linkedin' ? engine.sendLinkedInReply(id, text) : engine.sendEmailReply(id, text);
+  });
+  handle('reply:open', (id) => { const r = store.get().replies.find(x => x.id === str(id, 100)); if (r && /^https:\/\/www\.linkedin\.com\/messaging\/thread\//.test(r.url || '')) shell.openExternal(r.url); return true; });
+  handle('reply:done', (id) => { store.update(s => { const x = s.replies.find(y => y.id === str(id, 100)); if (x) x.handled = true; }); return true; });
+  handle('reply:draft', async (id) => {
+    const st = store.get(); const r = st.replies.find(x => x.id === str(id, 100));
+    if (!r) throw new Error('الرسالة غير موجودة');
+    if (!ai.enabled(st.ai.keys)) throw new Error('ضيف مفتاح ذكاء مجاني في الإعدادات عشان أكتب لك الرد');
+    const d = await ai.draftReply(st.ai.keys, st.profile, r.text, r.subject);
+    if (!d) throw new Error('خدمة الذكاء ما ردت الحين، جرّب بعدين');
+    store.update(s => { const x = s.replies.find(y => y.id === r.id); if (x) x.draft = d; });
+    return d;
+  });
+
+  // ---- CV builder + LinkedIn profile coach
+  const cleanCv = (c) => {
+    c = obj(c);
+    const S = (v, m) => str(v, m).trim();
+    const list = (a, m = 40, len = 300) => (Array.isArray(a) ? a : []).slice(0, m).map(x => S(x, len)).filter(Boolean);
+    return {
+      lang: c.lang === 'ar' ? 'ar' : 'en', name: S(c.name, 120), title: S(c.title, 160), phone: S(c.phone, 40), email: S(c.email, 120), city: S(c.city, 80),
+      linkedin: S(c.linkedin, 200), summary: S(c.summary, 1500),
+      experience: (Array.isArray(c.experience) ? c.experience : []).slice(0, 10).map(e => ({ role: S(e?.role, 120), company: S(e?.company, 120), place: S(e?.place, 80), from: S(e?.from, 30), to: S(e?.to, 30), bullets: list(e?.bullets, 8, 300) })),
+      education: (Array.isArray(c.education) ? c.education : []).slice(0, 5).map(e => ({ degree: S(e?.degree, 160), school: S(e?.school, 160), year: S(e?.year, 30) })),
+      skills: list(c.skills, 30, 60), certs: list(c.certs, 15, 160), languages: list(c.languages, 6, 60)
+    };
+  };
+  handle('cv:parse', (text) => cv.fromText(str(text, 20000)));
+  handle('cv:save', (c) => { store.update(s => { s.profile.cvData = cleanCv(c); }); return true; });
+  handle('cv:improve', async (c) => {
+    const st = store.get();
+    if (!ai.enabled(st.ai.keys)) throw new Error('تحسين السيرة يحتاج مفتاح ذكاء مجاني (الإعدادات ← الذكاء)');
+    const r = await ai.improveCv(st.ai.keys, st.profile, cleanCv(c));
+    if (!r) throw new Error('خدمة الذكاء ما ردت الحين، جرّب بعدين');
+    return cleanCv(r);
+  });
+  handle('cv:build', async (c) => {
+    const data = cleanCv(c);
+    if (!data.name) throw new Error('اكتب اسمك في السيرة');
+    fs.mkdirSync(store.cvDir(), { recursive: true });
+    const file = 'cv-' + crypto.randomBytes(6).toString('hex') + '.pdf';
+    await cv.renderPdf(data, path.join(store.cvDir(), file));
+    const nice = `${data.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'CV'} CV.pdf`;
+    store.update(s => {
+      const old = s.profile.cvFile; s.profile.cvFile = file; s.profile.cvName = nice; s.profile.cvData = data;
+      if (old && old !== file) try { fs.rmSync(path.join(store.cvDir(), old), { force: true }); } catch { }
+    });
+    return { name: nice };
+  });
+  handle('cv:preview', async () => {
+    const f = store.get().profile.cvFile; if (!f) throw new Error('ما فيه سيرة');
+    if (!/^cv-[0-9a-f]{12}\.(pdf|docx?)$/.test(f)) throw new Error('ما فيه سيرة');
+    const err = await shell.openPath(path.join(store.cvDir(), f)); if (err) throw new Error(err); return true;
+  });
+  handle('li:suggest', async () => {
+    const st = store.get();
+    const cvd = st.profile.cvData;
+    const text = cvd ? JSON.stringify(cvd) : st.profile.about;
+    if (!ai.enabled(st.ai.keys)) {
+      const t = st.profile.titles[0] || 'Engineer';
+      return { headline: `${t} | ${(cvd?.skills || []).slice(0, 3).join(' | ')} | ${(st.profile.cities[0] || 'Saudi Arabia')}`.replace(/\| \|/g, '|'),
+        about: cvd?.summary || st.profile.about || '', skills: (cvd?.skills || []).slice(0, 15),
+        tips: ['صورة شخصية واضحة بخلفية سادة ولبس رسمي، والوجه ياخذ 60٪ من الصورة', 'فعّل «Open to Work» للمسؤولين عن التوظيف فقط', 'اكتب المسمى المستهدف بالإنجليزي في العنوان', 'ضيف 5 مهارات أساسية على الأقل وثبّت أهم 3', 'اطلب توصية من مديرك السابق'] };
+    }
+    const r = await ai.profileSuggestions(st.ai.keys, st.profile, text);
+    if (!r) throw new Error('خدمة الذكاء ما ردت الحين، جرّب بعدين');
+    const A = (v) => (Array.isArray(v) ? v : []);
+    return { headline: str(r.headline, 220), about: str(r.about, 2600), skills: A(r.skills).slice(0, 15).map(x => str(x, 60)).filter(Boolean), tips: A(r.tips).slice(0, 8).map(x => str(x, 200)).filter(Boolean) };
+  });
+
+  handle('export:xlsx', async () => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), 'تقديماتي.xlsx'), filters: [{ name: 'Excel', extensions: ['xlsx'] }] });
+    if (r.canceled || !r.filePath) return false;
+    const st = store.get();
+    fs.writeFileSync(r.filePath, xlsx.jobsWorkbook(st.jobs, st.runs, st.replies));
+    return true;
+  });
+  handle('excel:open', async () => {
+    const f = writeAutoExcel(true);
+    if (!f) throw new Error('ما قدرت أحفظ الملف. إذا كان مفتوح في Excel سكّره وجرّب مرة ثانية.');
+    const err = await shell.openPath(f);
+    if (err) throw new Error(err);
+    return true;
+  });
+  handle('excel:save', (on) => { store.update(s => { s.excel.auto = !!on; }); if (on) writeAutoExcel(true); return true; });
+
+  handle('link:open', (key) => {
+    const LINKS = {
+      apppass: 'https://myaccount.google.com/apppasswords',
+      twostep: 'https://myaccount.google.com/signinoptions/twosv',
+      github: 'https://github.com/',
+      gemini: 'https://aistudio.google.com/apikey',
+      groq: 'https://console.groq.com/keys',
+      openrouter: 'https://openrouter.ai/keys'
+    };
+    if (LINKS[key]) shell.openExternal(LINKS[key]);
+    return true;
+  });
+
+  handle('data:wipe', async () => {
+    const r = await dialog.showMessageBox(win, { type: 'warning', buttons: ['إلغاء', 'احذف كل شي'], defaultId: 0, cancelId: 0, message: 'متأكد؟ بينحذف ملفك وسيرتك وسجل التقديمات وملف Excel وكل جلسات المواقع من هذا الجهاز.' });
+    if (r.response !== 1) return false;
+    if (engine.isRunning()) throw new Error('انتظر لين تخلص جولة التقديم ثم احذف');
+    // Close any open site windows first so nothing re-writes their session.
+    for (const w of BrowserWindow.getAllWindows()) if (w !== win && !w.isDestroyed()) w.destroy();
+    store.wipeAll();
+    try { fs.rmSync(autoExcelPath(), { force: true }); fs.rmdirSync(path.dirname(autoExcelPath())); } catch { }
+    for (const ses of ['persist:sites', 'persist:linkedin', 'persist:x'].map(p => session.fromPartition(p)).concat(session.defaultSession)) {
+      try { await ses.clearStorageData(); } catch {}
+      try { await ses.clearCache(); } catch {}
+      try { await ses.clearAuthCache(); } catch {}
+      try { await ses.clearHostResolverCache(); } catch {}
+    }
+    try { app.setLoginItemSettings({ openAtLogin: false }); } catch {}
+    return true;
+  });
+}
+
+app.whenReady().then(() => {
+  nativeTheme.themeSource = 'dark';
+  // No network for the UI itself: any request from a page in the default session
+  // (only the app window lives there) is blocked unless it is a local file.
+  // Main-process fetches (Workable JSON) have no webContents and pass through.
+  const ds = session.defaultSession;
+  for (const ses of [ds, ...['persist:sites', 'persist:linkedin', 'persist:x'].map(p => session.fromPartition(p))]) {
+    try { ses.setSpellCheckerEnabled(false); ses.setSpellCheckerDictionaryDownloadURL('https://0.0.0.0/'); } catch {}
+  }
+  ds.webRequest.onBeforeRequest((d, cb) => {
+    if (d.webContentsId && !/^(file|devtools):/i.test(d.url)) return cb({ cancel: true });
+    cb({});
+  });
+  ds.setPermissionRequestHandler((_w, _p, cb) => cb(false));
+  ds.setPermissionCheckHandler(() => false);
+  ds.setDevicePermissionHandler(() => false);
+  ds.on('will-download', (e) => e.preventDefault());
+  registerIpc();
+  createWindow();
+  createTray();
+  engine.onProgress((ev) => {
+    if (ev.type === 'done') writeAutoExcel();
+    if (win && !win.isDestroyed()) win.webContents.send('progress', ev);
+  });
+  scheduler.start((reason) => engine.runNow({ notify, reason }));
+  if (!store.get().chrome.token) store.update(s => { s.chrome.token = bridge.newToken(); });
+  // Clean up: keep only real replies (matched to an application we sent).
+  store.update(s => { s.replies = (s.replies || []).filter(r => r.channel !== 'email' || r.jobId); });
+  bridge.start({ token: () => store.get().chrome.token, status: (on) => { if (win && !win.isDestroyed()) win.webContents.send('progress', { type: 'chrome', on }); } });
+});
+
+app.on('window-all-closed', (e) => { /* stay in tray */ });
+app.on('before-quit', () => { quitting = true; store.flush(); });
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-attach-webview', (ev) => ev.preventDefault());
+  // Default for every webContents: no new windows. Site windows override this
+  // with their own https-only handler right after creation (browser.js).
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Anything in the default session (the app UI) never navigates away.
+  if (wc.session === session.defaultSession) {
+    wc.on('will-navigate', (ev) => ev.preventDefault());
+    wc.on('will-redirect', (ev) => ev.preventDefault());
+  }
+});
