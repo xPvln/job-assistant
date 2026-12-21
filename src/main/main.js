@@ -193,7 +193,9 @@ function registerIpc() {
     return true;
   });
 
-  handle('onboard:done', () => { store.update(s => { s.onboarded = true; }); applyAutoStart(); return true; });
+  // First round waits for the next scheduled slot (or the user's own "قدّم الحين"),
+  // so finishing setup never starts applying by surprise.
+  handle('onboard:done', () => { store.update(s => { s.onboarded = true; s.lastRunDate = new Date().toLocaleDateString('en-CA'); }); applyAutoStart(); return true; });
 
   handle('run:now', () => { engine.runNow({ notify, reason: 'manual' }); return true; });
 
