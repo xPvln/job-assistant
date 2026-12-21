@@ -599,7 +599,8 @@ function render() {
 
 window.api.onProgress((ev) => {
   if (ev.type === 'liprof') { liProfLog.push(ev.text); if (tab === 'cv') toast(ev.text); return; }
-  if (ev.type === 'chrome') { refresh(); return; }
+  // Only take the Chrome status: a full refresh would throw away what the user is typing.
+  if (ev.type === 'chrome') { window.api.getState().then(n => { S.chromeStatus = n.chromeStatus; S.linkedinSignedIn = n.linkedinSignedIn; render(); }); return; }
   if (ev.type === 'step') { progress.on = true; progress.text = ev.text; }
   if (ev.type === 'log') { progress.logs.push(ev.text); }
   if (ev.type === 'done') { progress = { on: false, text: '', logs: [] }; toast(ev.summary.offline ? 'ما فيه إنترنت، جرّب بعدين' : ev.summary.stopped ? `وقفت. قدّمت على ${ev.summary.applied}` : `خلصت الجولة: قدّمت على ${ev.summary.applied}`); refresh(); return; }
