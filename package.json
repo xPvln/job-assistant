@@ -1,7 +1,7 @@
 {
   "name": "musaed",
   "productName": "مساعد التوظيف",
-  "version": "0.5.4",
+  "version": "0.6.0",
   "description": "مساعد التوظيف: برنامج مجاني مفتوح المصدر يبحث عن الوظائف ويقدّم عنك من جهازك، بدون سيرفرات وبدون أي مشاركة لبياناتك.",
   "main": "src/main/main.js",
   "author": "Job Assistant contributors",
@@ -9,7 +9,7 @@
   "homepage": "https://github.com/",
   "scripts": {
     "start": "electron .",
-    "test": "node test/filters.test.js && node test/engine.test.js && node test/inbox.test.js && node test/cv.test.js && node test/answers.test.js && node test/bridge.test.js",
+    "test": "node test/filters.test.js && node test/interview.test.js && node test/engine.test.js && node test/inbox.test.js && node test/cv.test.js && node test/answers.test.js && node test/bridge.test.js",
     "dist": "node tools/build-extension.js && electron-builder",
     "dist:win": "node tools/build-extension.js && electron-builder --win",
     "dist:mac": "node tools/build-extension.js && electron-builder --mac",
@@ -20,6 +20,7 @@
   "dependencies": {
     "imapflow": "^2.15.1",
     "nodemailer": "^10.6.8",
+    "unpdf": "^3.1.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
