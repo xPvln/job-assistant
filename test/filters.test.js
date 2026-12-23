@@ -20,4 +20,9 @@ assert.strictEqual(f.evaluate({ title: 'مهندس زراعي', city: 'الري�
 assert.strictEqual(f.evaluate({ title: 'Landscape Engineer', city: 'Riyadh', text: 'salary 2500 SAR' }, profile).ok, false);
 assert.strictEqual(f.evaluate({ title: 'Landscape Engineer', city: '', text: 'Cairo, Egypt' }, profile).ok, false);
 assert.deepStrictEqual(f.extractEmails('ارسل على HR@Company.com. أو jobs@x.sa'), ['hr@company.com', 'jobs@x.sa']);
+assert.strictEqual(f.evaluate({ title: 'Landscape Engineer', city: '', text: 'Example Developments is Hiring' }, profile).cityUnknown, true);
+assert.strictEqual(f.looksSaudi({ title: 'Landscape Engineer', text: 'Example Developments is Hiring' }, 'hr@example-eg.com'), false);
+assert.strictEqual(f.looksSaudi({ title: 'مهندس زراعي', text: '' }, 'hr@company.com.sa'), true);
+assert.strictEqual(f.looksSaudi({ title: 'مهندس زراعي', text: 'للعمل في المملكة' }, 'x@gmail.com'), true);
+assert.strictEqual(f.looksSaudi({ title: 'مهندس زراعي', text: 'فرصة في المملكة المتحدة' }, 'x@gmail.com'), false);
 console.log('filters: all tests passed');
