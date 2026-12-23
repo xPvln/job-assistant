@@ -12,7 +12,7 @@ const ai = require('./ai');
 const B = require('./browser');
 const drivers = require('./drivers');
 const bridge = require('./bridge');
-const { evaluate, extractEmails } = require('./filters');
+const { evaluate, extractEmails, maybeAbroad } = require('./filters');
 
 let running = false;
 let stopRequested = false;
@@ -157,6 +157,9 @@ async function runNow({ notify, reason = 'manual' } = {}) {
       }
       const sentTo = new Set(Object.values(store.get().jobs).filter(j => j.method === 'إيميل' && j.email).map(j => j.email.toLowerCase()));
       if (emails.length && sentTo.has(emails[0].toLowerCase())) { record(job, { status: 'skipped', reason: 'أرسلت لنفس الإيميل قبل' }); summary.skipped++; continue; }
+      if (emails.length && maybeAbroad(job, emails[0], p)) {
+        record(job, { status: 'needs_action', action: 'open', reason: 'الإعلان ما يذكر المدينة وممكن يكون برا السعودية: تأكد قبل ترسل' }); summary.needs++; continue;
+      }
       if (emails.length && mailReady(st) && room) {
         try { step(`أرسل سيرتك: ${job.title}`); await emailApply(job, emails[0]); summary.applied++; log(`قدّمت بالإيميل: ${job.title}`); }
         catch (e) { record(job, { status: 'error', reason: 'فشل الإرسال: ' + e.message }); summary.errors++; }
@@ -250,7 +253,7 @@ async function runNow({ notify, reason = 'manual' } = {}) {
     // 6) One polite follow-up per email application
     if (mailReady(st) && Number(p.followupDays) > 0 && !stopped()) {
       step('أرسل المتابعات…');
-      const due = Object.values(store.get().jobs).filter(j => j.status === 'applied' && j.method === 'إيميل' && !j.followedUpAt && j.email && j.appliedAt &&
+      const due = Object.values(store.get().jobs).filter(j => j.status === 'applied' && j.method === 'إيميل' && !j.followedUpAt && j.email && j.appliedAt && !maybeAbroad(j, j.email, p) &&
         (Date.now() - Date.parse(j.appliedAt)) / 864e5 >= Number(p.followupDays)).slice(0, 5);
       for (const j of due) {
         try { await mailer.sendFollowup({ mail: st.mail, profile: p, job: j }); record(j, { followedUpAt: new Date().toISOString() }); summary.followups++; }

@@ -90,6 +90,20 @@ function evaluate(job, profile) {
   return { ok: true, cityUnknown: c === 'unknown' };
 }
 
+// An ad with no city may come from another country, so a CV is only emailed
+// automatically when something in the ad points to Saudi Arabia.
+const SAUDI = ['السعوديه', 'المملكه', 'saudi', 'ksa', '+966', '00966', 'ريال', 'سعودي'];
+function looksSaudi(job, email) {
+  if (/\.sa$/i.test(String(email || '').trim())) return true;
+  const text = norm(`${job.title || ''} ${job.text || ''}`).replace(/المملكه (المتحده|الاردنيه|المغربيه)/g, '');
+  return hasAny(text, SAUDI);
+}
+
+// True when the ad names no city and nothing in it points to Saudi Arabia.
+function maybeAbroad(job, email, profile) {
+  return cityOk(job, profile.cities) !== true && !looksSaudi(job, email);
+}
+
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 function extractEmails(text) {
   const found = String(text || '').match(EMAIL_RE) || [];
@@ -97,4 +111,4 @@ function extractEmails(text) {
     .filter(e => !/(example|sentry|wixpress|noreply|no-reply|\.png|\.jpg)/.test(e));
 }
 
-module.exports = { norm, hasAny, titleMatch, requiredYears, maxSalary, evaluate, extractEmails };
+module.exports = { norm, hasAny, titleMatch, requiredYears, maxSalary, evaluate, extractEmails, looksSaudi, maybeAbroad };
