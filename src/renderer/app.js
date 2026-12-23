@@ -369,7 +369,7 @@ function viewHome() {
       h('div', { class: 'card' }, h('span', { class: 'cic' }, ic('send')), h('div', {}, h('div', { class: 'k' }, 'قدّمت على'), h('div', { class: 'v' }, applied))),
       h('div', { class: 'card' + (needs ? ' warn' : '') }, h('span', { class: 'cic' }, ic('alert')), h('div', {}, h('div', { class: 'k' }, 'تحتاجك'), h('div', { class: 'v' }, needs))),
       h('div', { class: 'card' + (newReplies ? ' warn' : '') }, h('span', { class: 'cic' }, ic('chat')), h('div', {}, h('div', { class: 'k' }, 'ردود جديدة'), h('div', { class: 'v' }, newReplies))),
-      h('div', { class: 'card' }, h('span', { class: 'cic' }, ic('clock')), h('div', {}, h('div', { class: 'k' }, 'آخر جولة'), h('div', { class: 'v sm' }, last ? `${new Date(last.at).toLocaleDateString('ar-SA')} · قدّمت ${last.applied}` : 'ما صارت للحين')))),
+      h('div', { class: 'card' }, h('span', { class: 'cic' }, ic('clock')), h('div', {}, h('div', { class: 'k' }, 'آخر جولة'), h('div', { class: 'v sm' }, last ? `قدّمت على ${last.applied}` : 'ما صارت للحين'), last ? h('div', { class: 'k' }, new Date(last.at).toLocaleDateString('ar-SA', { calendar: 'gregory', weekday: 'long', day: 'numeric', month: 'numeric' })) : null))),
     shead('alert', needs ? `يحتاجك (${needs})` : 'يحتاجك', needs ? 'warn' : ''),
     needList.length ? h('div', { class: 'list' }, needList.map(jobItem),
       needs > needList.length ? h('button', { class: 'btn ghost', onclick: () => { tab = 'jobs'; jobFilter = 'needs_action'; render(); } }, 'شوف الكل', ic('next')) : null)

@@ -188,3 +188,9 @@ canvas.photoCanvas{width:200px;height:200px;border-radius:50%;border:3px solid v
 canvas.bannerCanvas{width:100%;height:auto;border-radius:var(--r-sm);border:1px solid var(--line);margin:8px 0}
 .hide{display:none}
 input[type=range]{width:100%;accent-color:var(--brand)}
+
+/* keep every text inside its box */
+body{overflow-wrap:break-word}
+.card>div,.item>div,.row>*,.field,.box>*{min-width:0}
+.card .k,.card .v,.item .t,.item .m,.box span,.badge{overflow-wrap:anywhere}
+.btn{max-width:100%;overflow:hidden;text-overflow:ellipsis}
