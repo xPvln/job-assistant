@@ -277,6 +277,39 @@ function formSchedule(sc) {
   ];
 }
 
+/* ---------- interview (chat, one question at a time) ---------- */
+let iv = null; let ivBusy = false; let ivDraft = '';
+let ivFailed = false;
+async function ivLoad() { iv = await safe(() => window.api.ivGet()); ivFailed = !iv; render(); }
+function interviewBox() {
+  if (!iv && ivFailed) return [h('button', { class: 'btn', onclick: () => { ivFailed = false; render(); } }, 'ما قدرت أفتح الأسئلة، جرّب مرة ثانية')];
+  if (!iv) { ivLoad(); return [h('p', { class: 'muted' }, 'لحظة…')]; }
+  const run = async (fn) => { if (ivBusy) return; ivBusy = true; const r = await safe(fn); ivBusy = false; if (r) { iv = r; ivDraft = ''; } render(); };
+  const n = iv.next;
+  const bubble = (who, ...k) => h('div', { class: 'msgb ' + who }, ...k);
+  const log = h('div', { class: 'chat', role: 'log', 'aria-live': 'polite' },
+    bubble('bot', iv.readCv ? 'هلا! قرأت سيرتك وعبّيت اللي قدرت عليه. بأسألك سؤال سؤال، وأنت أكّد أو عدّل. كل ما فصّلت أكثر، صار تقديمي أقوى.' : 'هلا! بأتعرف عليك زين عشان أقدّم عنك صح. بأسألك سؤال سؤال، وكل ما فصّلت أكثر، صار تقديمي أقوى.'),
+    iv.past.flatMap(x => [bubble('bot', x.text), h('div', { class: 'msgb me' }, h('span', {}, x.answer || 'تخطيته'), h('button', { class: 'edit', title: 'عدّل', 'aria-label': 'عدّل: ' + x.text, onclick: () => run(() => window.api.ivEdit(x.id)) }, 'عدّل'))]),
+    n ? bubble('bot now', n.text, n.hint ? h('div', { class: 'small muted' }, n.hint) : null) : bubble('bot now', 'خلصنا! صرت أعرفك زين. تقدر تضغط «عدّل» على أي جواب متى ما بغيت.'));
+  let form = null;
+  if (n) {
+    const send = (v) => run(() => window.api.ivAnswer(n.id, v));
+    const skip = n.optional ? h('button', { class: 'btn ghost', type: 'button', onclick: () => send('') }, 'تخطّى') : null;
+    if (n.kind === 'choice') form = h('div', { class: 'opts' }, n.options.map(o => h('button', { class: 'btn' + (n.value === o ? ' primary' : ''), type: 'button', onclick: () => send(o) }, o)), skip);
+    else {
+      const box = n.kind === 'long' ? h('textarea', { id: 'ivInput', 'aria-label': n.text, value: ivDraft || n.value }) : h('input', { id: 'ivInput', type: 'text', inputmode: n.kind === 'number' ? 'numeric' : null, 'aria-label': n.text, value: ivDraft || n.value });
+      box.addEventListener('input', () => { ivDraft = box.value; });
+      if (n.kind !== 'long') box.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send(box.value); } });
+      form = h('div', { class: 'ask' }, box, h('div', { class: 'opts' }, h('button', { class: 'btn primary', type: 'button', id: 'ivSend', onclick: () => send(box.value) }, n.value ? 'صح، التالي' : 'أرسل'), skip));
+    }
+  } else if (iv.ai && !iv.asked) {
+    form = h('div', { class: 'opts' }, h('button', { class: 'btn', type: 'button', onclick: () => { toast('أفكر في أسئلة تخصك…'); run(() => window.api.ivMore()); } }, ic('spark'), 'اسألني أسئلة زيادة تخص مجالي'));
+  }
+  requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; document.getElementById('ivInput')?.focus({ preventScroll: true }); });
+  return [log, form];
+}
+function viewMe() { return [h('div', { class: 'bar' }, h('div', {}, h('h1', {}, 'خلني أعرفك'), h('p', { class: 'muted' }, 'أجوبتك تنحفظ في جهازك، وأستخدمها في نماذج التقديم والرسائل.'))), ...interviewBox()]; }
+
 /* ---------- onboarding ---------- */
 function welcome() {
   return [h('div', { class: 'welcome' },
@@ -295,22 +328,22 @@ function onboarding() {
     { body: welcome, next: 'يلا نبدأ' },
     { icon: 'user', title: 'معلوماتك', sub: 'تنكتب في رسائل التقديم.', body: () => formProfile(p), save: () => window.api.saveProfile(p), check: () => p.fullName.trim() && p.phone.trim() ? '' : 'اكتب اسمك وجوالك' },
     { icon: 'search', title: 'وش تدوّر عليه؟', sub: 'على هذي الشروط أفرز الإعلانات.', body: () => formTargets(p), save: () => window.api.saveProfile(p), check: () => p.titles.length ? '' : 'أضف مسمى وظيفي واحد على الأقل' },
-    { icon: 'user', title: 'معلومات للنماذج', sub: 'أجاوب فيها أسئلة التقديم بدالك.', body: () => formFacts(p), save: () => window.api.saveProfile(p) },
     { icon: 'file', title: 'سيرتك ورسالتك', sub: 'هذا اللي يوصل للشركات.', body: () => formMessage(p), save: () => window.api.saveProfile(p), check: () => p.cvName ? '' : 'اختر ملف سيرتك' },
+    { icon: 'spark', title: 'الذكاء (اختياري)', sub: 'معه أسألك أسئلة تخص مجالك وأكتب رسائل أقوى. تقدر تتخطاها.', body: () => formAi() },
+    { icon: 'chat', title: 'خلني أعرفك', sub: 'أسئلة عن خبرتك وشغلك، وحدة وحدة.', body: () => interviewBox(), check: () => iv && iv.done ? '' : 'كمّل الأسئلة عشان أقدر أقدّم عنك', later: true },
     { icon: 'mail', title: 'اربط إيميلك', sub: 'تقدر تتخطاها الحين وترجع لها من الإعدادات.', body: () => formMail(m) },
     { icon: 'globe', title: 'وين أدوّر؟', sub: 'اختر المواقع اللي تبيني أدوّر فيها.', body: () => formSources(src), save: () => window.api.saveSources(src) },
     { icon: 'in', title: 'LinkedIn', sub: 'أقدّم وأدوّر وأتواصل بحسابك.', body: () => formLinkedIn(S.linkedin), save: async () => { await window.api.saveLinkedIn(S.linkedin); return window.api.saveSources(src); } },
-    { icon: 'spark', title: 'الذكاء (اختياري)', sub: 'تقدر تتخطاها.', body: () => formAi() },
     { icon: 'clock', title: 'متى أقدّم؟', sub: 'اختر الأيام والساعة.', body: () => formSchedule(sc), save: () => window.api.saveSchedule(sc), check: () => sc.days.length ? '' : 'اختر يوم واحد على الأقل', next: 'خلصنا، ابدأ' }
   ];
   const s = STEPS[step];
-  const go = async (dir) => {
+  const go = async (dir, skipCheck) => {
     if (dir > 0) {
-      const err = s.check && s.check(); if (err) return toast(err);
+      const err = !skipCheck && s.check && s.check(); if (err) return toast(err);
       if (s.save && !(await safe(s.save))) return;
       if (step === STEPS.length - 1) { await window.api.finishOnboarding(); tab = 'home'; return refresh(); }
     }
-    step = Math.max(0, step + dir); render();
+    step = Math.max(0, step + dir); iv = null; if (s.later) { const n = await window.api.getState(); Object.assign(S.profile, n.profile); } render();
     document.querySelector('.panel input, .panel button')?.focus({ preventScroll: true });
   };
   return h('div', { class: 'wizard' },
@@ -321,6 +354,7 @@ function onboarding() {
       ...s.body()),
     h('div', { class: 'nav' },
       step > 0 ? h('button', { class: 'btn ghost', onclick: () => go(-1) }, ic('back'), 'رجوع') : h('span'),
+      s.later && !(iv && iv.done) ? h('button', { class: 'btn ghost', onclick: () => go(1, true) }, 'أكمّلها بعدين') : null,
       h('button', { class: 'btn primary lg', onclick: () => go(1) }, s.next || 'التالي', step < STEPS.length - 1 ? ic('next') : ic('check'))));
 }
 
@@ -359,6 +393,7 @@ function viewHome() {
       busy ? h('button', { class: 'btn lg', onclick: async () => { await window.api.stopRun(); toast('بوقف بعد الخطوة الحالية'); } }, ic('stop'), 'وقّف')
         : h('button', { class: 'btn primary lg', onclick: async () => { await window.api.runNow(); progress = { on: true, text: 'بدأت الجولة…', logs: [] }; render(); } }, 'قدّم الحين', ic('play'))),
     progressBox(),
+    !S.profile.interview?.done ? box('user', 'inline', h('span', {}, 'جاوب على أسئلتي عن خبرتك عشان تصير تقديماتك أقوى.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'me'; render(); } }, S.profile.interview ? 'كمّل الأسئلة' : 'نبدأ')) : null,
     S.sources.jadarat && S.jadaratSignedIn === false ? box('login', 'warn inline', h('span', {}, 'جدارات تحتاج تسجيل دخولك عشان أقدّم فيها.'), ' ', h('button', { class: 'btn sm', onclick: () => window.api.jadaratLogin() }, 'سجّل دخول')) : null,
     S.sources.linkedin && S.linkedin.accepted && !(S.chromeStatus || {}).connected ? box('in', 'warn inline', h('span', {}, 'إضافة كروم مو متصلة: افتح كروم عشان أقدّم في LinkedIn.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; render(); } }, 'الإعدادات')) : null,
     S.sources.linkedin && S.linkedin.accepted && (S.chromeStatus || {}).connected && S.linkedinSignedIn === false ? box('in', 'warn inline', h('span', {}, 'سجّل دخولك في LinkedIn داخل كروم.')) : null,
@@ -580,12 +615,12 @@ function viewSettings() {
 
 function dashboard() {
   const needs = Object.values(S.jobs).filter(j => j.status === 'needs_action').length;
-  const T = (k, icon, t, extra) => h('button', { class: 'tab' + (tab === k ? ' on' : ''), 'aria-current': tab === k ? 'page' : null, onclick: () => { tab = k; render(); } }, ic(icon), h('span', { class: 'lbl' }, t), extra);
+  const T = (k, icon, t, extra) => h('button', { class: 'tab' + (tab === k ? ' on' : ''), 'aria-current': tab === k ? 'page' : null, onclick: async () => { if (tab === 'me' && k !== 'me') { iv = null; tab = k; cvDraft = null; return refresh(); } tab = k; render(); } }, ic(icon), h('span', { class: 'lbl' }, t), extra);
   const newReplies = (S.replies || []).filter(r => !r.handled).length;
-  const view = tab === 'jobs' ? viewJobs() : tab === 'settings' ? viewSettings() : tab === 'replies' ? viewReplies() : tab === 'cv' ? viewCv() : viewHome();
+  const view = tab === 'jobs' ? viewJobs() : tab === 'settings' ? viewSettings() : tab === 'replies' ? viewReplies() : tab === 'cv' ? viewCv() : tab === 'me' ? viewMe() : viewHome();
   return h('div', { class: 'shell' },
     h('nav', { class: 'side', 'aria-label': 'القائمة' }, logo(),
-      T('home', 'home', 'الرئيسية'), T('jobs', 'list', 'الوظايف', needs ? h('span', { class: 'count', 'aria-label': needs + ' تحتاجك' }, needs) : null), T('replies', 'chat', 'الردود', newReplies ? h('span', { class: 'count' }, newReplies) : null), T('cv', 'file', 'سيرتي و LinkedIn'), T('settings', 'sliders', 'الإعدادات'),
+      T('home', 'home', 'الرئيسية'), T('jobs', 'list', 'الوظايف', needs ? h('span', { class: 'count', 'aria-label': needs + ' تحتاجك' }, needs) : null), T('replies', 'chat', 'الردود', newReplies ? h('span', { class: 'count' }, newReplies) : null), T('me', 'user', 'خلني أعرفك'), T('cv', 'file', 'سيرتي و LinkedIn'), T('settings', 'sliders', 'الإعدادات'),
       h('div', { class: 'foot' }, ic('heart'), 'مجاني ومفتوح المصدر')),
     h('main', { class: 'main' }, ...view));
 }

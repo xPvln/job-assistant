@@ -108,6 +108,19 @@ textarea{min-height:130px;resize:vertical;line-height:1.75}
 .badge.applied{background:var(--ok-soft);color:var(--ok)} .badge.needs_action{background:var(--warn-soft);color:var(--warn)}
 .badge.skipped{background:var(--neutral);color:var(--muted)} .badge.error{background:var(--bad-soft);color:var(--bad)}
 
+/* ---------- interview ---------- */
+.chat{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;margin:14px 0;padding:4px}
+.main .chat{max-height:58vh}
+.msgb{max-width:82%;padding:10px 14px;border-radius:14px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+.msgb.bot{align-self:flex-start;background:var(--neutral);border-start-start-radius:4px}
+.msgb.bot.now{background:var(--brand-soft);font-weight:700}
+.msgb.bot.now .small{font-weight:400;margin-top:4px}
+.msgb.me{align-self:flex-end;background:var(--brand-tint);border:1px solid var(--brand-soft);border-end-end-radius:4px;display:flex;gap:10px;align-items:flex-start}
+.msgb .edit{border:0;background:none;color:var(--muted);cursor:pointer;font-size:12px;padding:3px 2px;border-radius:6px;flex:none}
+.msgb .edit:hover{color:var(--brand)}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ask textarea{min-height:96px}
+
 /* ---------- dashboard ---------- */
 .shell{display:flex;height:100vh}
 .side{width:230px;flex:none;background:var(--card);border-inline-start:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:3px}
