@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "مساعد التوظيف · Job Assistant",
   "short_name": "Job Assistant",
-  "version": "0.5.2",
+  "version": "0.5.4",
   "description": "يخلي برنامج «مساعد التوظيف» يقدّم لك من كروم حقك. يشتغل بس لما البرنامج مفتوح وأنت ربطته برمز.",
   "minimum_chrome_version": "116",
   "permissions": [
