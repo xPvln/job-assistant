@@ -15,6 +15,7 @@ const cvText = require('./cvtext');
 const interview = require('./interview');
 const bridge = require('./bridge');
 const xlsx = require('./xlsx');
+const updater = require('./updater');
 
 const APP_NAME = 'مساعد التوظيف';
 const ICON = path.join(__dirname, '..', '..', 'assets', 'icon.png');
@@ -131,7 +132,7 @@ const cleanCv = (c) => {
 };
 
 function registerIpc() {
-  handle('state:get', () => ({ ...store.publicView(), chromeStatus: bridge.status(), running: engine.isRunning(), nextRun: scheduler.nextRun(store.get().schedule)?.toISOString() || null, platform: process.platform }));
+  handle('state:get', () => ({ ...store.publicView(), chromeStatus: bridge.status(), appVersion: app.getVersion(), update: updater.get(), running: engine.isRunning(), nextRun: scheduler.nextRun(store.get().schedule)?.toISOString() || null, platform: process.platform }));
 
   handle('profile:save', (p) => {
     p = obj(p);
@@ -260,12 +261,17 @@ function registerIpc() {
     return true;
   });
 
-  handle('jadarat:login', () => { engine.openSite(jadarat.EXPLORE, 'سجّل دخولك في جدارات بنفاذ ثم أغلق النافذة'); return true; });
+  handle('jadarat:login', (fresh) => engine.jadaratLogin(fresh === true));
 
 
   handle('chrome:token', () => store.get().chrome.token);
   handle('chrome:newToken', () => { const t = bridge.newToken(); store.update(s => { s.chrome.token = t; }); bridge.disconnect(); return t; });
   handle('chrome:folder', async () => { const err = await shell.openPath(extensionDir()); if (err) throw new Error(err); return extensionDir(); });
+  handle('update:install', () => {
+    if (updater.get().status === 'manual') { shell.openExternal(updater.PAGE); return true; }
+    if (engine.isRunning()) throw new Error('انتظر لين تخلص الجولة، وبعدها حدّث');
+    return updater.install();
+  });
   handle('app:quit', () => { quitting = true; app.quit(); return true; });
 
   // ---- "Set up my LinkedIn"
@@ -512,6 +518,10 @@ app.whenReady().then(() => {
   if (!store.get().chrome.token) store.update(s => { s.chrome.token = bridge.newToken(); });
   // Clean up: keep only real replies (matched to an application we sent).
   store.update(s => { s.replies = (s.replies || []).filter(r => r.channel !== 'email' || r.jobId); });
+  updater.start((u) => {
+    if (win && !win.isDestroyed()) win.webContents.send('progress', { type: 'update', update: u });
+    if (u.status === 'ready' || u.status === 'manual') notify('فيه نسخة جديدة ' + u.version, 'افتح البرنامج واضغط «حدّث الحين».');
+  });
   bridge.start({ token: () => store.get().chrome.token, status: (on) => { if (win && !win.isDestroyed()) win.webContents.send('progress', { type: 'chrome', on }); } });
 });
 

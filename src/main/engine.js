@@ -321,6 +321,34 @@ function openSite(url, title, partition) {
   return win;
 }
 
+// Jadarat sign-in. Its firewall sometimes answers with a bare "Request Rejected"
+// page (often a stuck session): explain it, and offer to start a fresh session.
+const JD_HOSTS = /(^|\.)(jadarat\.sa|nafath\.sa|iam\.gov\.sa|hrdf\.org\.sa|taqat\.sa)$/;
+async function resetJadarat() {
+  const ses = B.sitesSession();
+  for (const c of await ses.cookies.get({})) {
+    const h = String(c.domain || '').replace(/^\./, '');
+    if (JD_HOSTS.test(h)) await ses.cookies.remove(`https://${h}${c.path || '/'}`, c.name).catch(() => {});
+  }
+  for (const origin of ['https://jadarat.sa', 'https://www.jadarat.sa']) await ses.clearStorageData({ origin }).catch(() => {});
+  store.update(s => { s.jadaratSignedIn = false; });
+}
+let jdWin = null;
+async function jadaratLogin(fresh) {
+  if (jdWin && !jdWin.isDestroyed()) { if (!fresh) { jdWin.show(); jdWin.focus(); return true; } jdWin.destroy(); }
+  if (fresh) { if (running) throw new Error('انتظر لين تخلص الجولة وجرّب'); await resetJadarat(); }
+  const w = jdWin = openSite(jadarat.EXPLORE, 'سجّل دخولك في جدارات بنفاذ ثم أغلق النافذة');
+  w.webContents.on('did-finish-load', async () => {
+    const t = await B.run(w, () => document.title + ' ' + (document.body ? document.body.innerText.slice(0, 300) : '')).catch(() => '');
+    if (!/requested URL was rejected/i.test(t) || w.isDestroyed()) return;
+    const r = await require('electron').dialog.showMessageBox(w, { type: 'warning', title: 'جدارات', buttons: ['ابدأ من جديد', 'سكّر'], defaultId: 0, cancelId: 1,
+      message: 'موقع جدارات رفض الطلب', detail: 'هذا من جدار الحماية في موقعهم. اضغط «ابدأ من جديد» عشان أمسح جلسة جدارات القديمة وأفتحها لك. إذا تكررت: طفّ الـVPN، أو جرّب نت ثاني، أو انتظر شوي.' });
+    if (w.isDestroyed()) return;
+    if (r.response === 0) jadaratLogin(true).catch(() => {}); else w.close();
+  });
+  return true;
+}
+
 async function sendLinkedInReply(replyId, text) {
   const r = store.get().replies.find(x => x.id === replyId);
   if (!r || r.channel !== 'linkedin' || !r.url) throw new Error('الرسالة غير موجودة');
@@ -367,4 +395,4 @@ async function exclusive(fn) {
   try { return await fn(); } finally { running = false; }
 }
 
-module.exports = { exclusive, testApply, runNow, stop, revealAndApply, openSite, onProgress, isRunning, record, sendLinkedInReply, sendEmailReply };
+module.exports = { jadaratLogin, exclusive, testApply, runNow, stop, revealAndApply, openSite, onProgress, isRunning, record, sendLinkedInReply, sendEmailReply };
