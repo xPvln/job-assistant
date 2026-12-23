@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('api', {
   liProfRead: call('liprof:read'),
   liProfSavePhoto: call('liprof:savePhoto'),
   liProfApply: call('liprof:apply'),
+  installUpdate: call('update:install'),
   quitApp: call('app:quit'),
   chromeToken: call('chrome:token'),
   chromeNewToken: call('chrome:newToken'),
