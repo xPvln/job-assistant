@@ -174,7 +174,8 @@ function formSources(src) {
   return [
     h('div', {}, rows.map(([k, t, d]) => toggleRow(t, d, src[k], v => src[k] = v))),
     box('login', '', h('b', {}, 'تسجيل دخول جدارات'), 'اضغط الزر، سجّل دخولك بنفاذ في النافذة اللي تطلع، وبعدها سكّرها.',
-      h('div', {}, h('button', { class: 'btn sm', onclick: () => window.api.jadaratLogin() }, ic('login'), 'سجّل دخول جدارات'))),
+      h('div', {}, h('button', { class: 'btn sm', onclick: () => safe(() => window.api.jadaratLogin()) }, ic('login'), 'سجّل دخول جدارات'), ' ',
+        h('button', { class: 'btn ghost sm', onclick: () => safe(() => window.api.jadaratLogin(true)) }, 'ما ضبط؟ ابدأ من جديد'))),
     box('login', '', h('b', {}, 'تسجيل دخول X'), 'إذا شغّلت X، سجّل دخولك مرة وحدة. البرنامج يقرأ بس.',
       h('div', {}, h('button', { class: 'btn sm', onclick: () => window.api.xLogin() }, ic('login'), 'سجّل دخول X')))
   ];
@@ -379,6 +380,12 @@ function jobItem(j) {
       acts.length ? h('div', { class: 'acts' }, acts) : null));
 }
 
+function updateBox() {
+  const u = S.update || {};
+  if (u.status !== 'ready' && u.status !== 'manual') return null;
+  return box('spark', 'inline', h('span', {}, `نزلت نسخة جديدة ${u.version}` + (u.status === 'manual' ? ': حمّل ملف الماك من الصفحة.' : '. بياناتك تبقى مثل ما هي.')), ' ',
+    h('button', { class: 'btn primary sm', onclick: () => safe(() => window.api.installUpdate()) }, u.status === 'manual' ? 'افتح صفحة التحميل' : 'حدّث الحين'));
+}
 function viewHome() {
   const jobs = Object.values(S.jobs);
   const applied = jobs.filter(j => j.status === 'applied').length;
@@ -392,6 +399,7 @@ function viewHome() {
     h('div', { class: 'bar' }, h('div', {}, h('h1', {}, 'هلا ' + (S.profile.fullName.split(' ')[0] || '')), h('p', { class: 'muted' }, 'الجولة الجاية: ' + next)),
       busy ? h('button', { class: 'btn lg', onclick: async () => { await window.api.stopRun(); toast('بوقف بعد الخطوة الحالية'); } }, ic('stop'), 'وقّف')
         : h('button', { class: 'btn primary lg', onclick: async () => { await window.api.runNow(); progress = { on: true, text: 'بدأت الجولة…', logs: [] }; render(); } }, 'قدّم الحين', ic('play'))),
+    updateBox(),
     progressBox(),
     !S.profile.interview?.done ? box('user', 'inline', h('span', {}, 'جاوب على أسئلتي عن خبرتك عشان تصير تقديماتك أقوى.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'me'; render(); } }, S.profile.interview ? 'كمّل الأسئلة' : 'نبدأ')) : null,
     S.sources.jadarat && S.jadaratSignedIn === false ? box('login', 'warn inline', h('span', {}, 'جدارات تحتاج تسجيل دخولك عشان أقدّم فيها.'), ' ', h('button', { class: 'btn sm', onclick: () => window.api.jadaratLogin() }, 'سجّل دخول')) : null,
@@ -621,7 +629,7 @@ function dashboard() {
   return h('div', { class: 'shell' },
     h('nav', { class: 'side', 'aria-label': 'القائمة' }, logo(),
       T('home', 'home', 'الرئيسية'), T('jobs', 'list', 'الوظايف', needs ? h('span', { class: 'count', 'aria-label': needs + ' تحتاجك' }, needs) : null), T('replies', 'chat', 'الردود', newReplies ? h('span', { class: 'count' }, newReplies) : null), T('me', 'user', 'خلني أعرفك'), T('cv', 'file', 'سيرتي و LinkedIn'), T('settings', 'sliders', 'الإعدادات'),
-      h('div', { class: 'foot' }, ic('heart'), 'مجاني ومفتوح المصدر')),
+      h('div', { class: 'foot' }, ic('heart'), 'مجاني ومفتوح المصدر · ' + (S.appVersion || ''))),
     h('main', { class: 'main' }, ...view));
 }
 
@@ -636,6 +644,7 @@ window.api.onProgress((ev) => {
   if (ev.type === 'liprof') { liProfLog.push(ev.text); if (tab === 'cv') toast(ev.text); return; }
   // Only take the Chrome status: a full refresh would throw away what the user is typing.
   if (ev.type === 'chrome') { window.api.getState().then(n => { S.chromeStatus = n.chromeStatus; S.linkedinSignedIn = n.linkedinSignedIn; render(); }); return; }
+  if (ev.type === 'update') { if (S) { S.update = ev.update; if (tab === 'home' && S.onboarded) render(); } return; }
   if (ev.type === 'step') { progress.on = true; progress.text = ev.text; }
   if (ev.type === 'log') { progress.logs.push(ev.text); }
   if (ev.type === 'done') { progress = { on: false, text: '', logs: [] }; toast(ev.summary.offline ? 'ما فيه إنترنت، جرّب بعدين' : ev.summary.stopped ? `وقفت. قدّمت على ${ev.summary.applied}` : `خلصت الجولة: قدّمت على ${ev.summary.applied}`); refresh(); return; }
