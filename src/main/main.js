@@ -11,6 +11,8 @@ const jadarat = require('./sources/jadarat');
 const LI = require('./sources/linkedin');
 const ai = require('./ai');
 const cv = require('./cv');
+const cvText = require('./cvtext');
+const interview = require('./interview');
 const bridge = require('./bridge');
 const xlsx = require('./xlsx');
 
@@ -115,6 +117,19 @@ function handle(ch, fn) {
 }
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
+const cleanCv = (c) => {
+  c = obj(c);
+  const S = (v, m) => str(v, m).trim();
+  const list = (a, m = 40, len = 300) => (Array.isArray(a) ? a : []).slice(0, m).map(x => S(x, len)).filter(Boolean);
+  return {
+    lang: c.lang === 'ar' ? 'ar' : 'en', name: S(c.name, 120), title: S(c.title, 160), phone: S(c.phone, 40), email: S(c.email, 120), city: S(c.city, 80),
+    linkedin: S(c.linkedin, 200), summary: S(c.summary, 1500),
+    experience: (Array.isArray(c.experience) ? c.experience : []).slice(0, 10).map(e => ({ role: S(e?.role, 120), company: S(e?.company, 120), place: S(e?.place, 80), from: S(e?.from, 30), to: S(e?.to, 30), bullets: list(e?.bullets, 8, 300) })),
+    education: (Array.isArray(c.education) ? c.education : []).slice(0, 5).map(e => ({ degree: S(e?.degree, 160), school: S(e?.school, 160), year: S(e?.year, 30) })),
+    skills: list(c.skills, 30, 60), certs: list(c.certs, 15, 160), languages: list(c.languages, 6, 60)
+  };
+};
+
 function registerIpc() {
   handle('state:get', () => ({ ...store.publicView(), chromeStatus: bridge.status(), running: engine.isRunning(), nextRun: scheduler.nextRun(store.get().schedule)?.toISOString() || null, platform: process.platform }));
 
@@ -161,7 +176,43 @@ function registerIpc() {
       if (s.profile.cvFile) try { fs.rmSync(path.join(store.cvDir(), s.profile.cvFile), { force: true }); } catch {}
       s.profile.cvFile = name; s.profile.cvName = path.basename(src).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120);
     });
+    // Understand what is already written, so the interview starts from it.
+    const text = await cvText.read(fs.readFileSync(path.join(store.cvDir(), name)), ext);
+    const read = text.trim().length > 80 ? cleanCv(cv.fromText(text)) : null;
+    store.update(s => { s.profile.cvRead = read; });
     return path.basename(src).slice(0, 120);
+  });
+
+  // ---- interview: one question at a time (rules on this device; AI only adds extras)
+  const ivView = () => { const p = store.get().profile; const v = interview.view(p.interview || { a: {} }, p, p.cvRead); return { ...v, readCv: !!(p.cvRead && p.cvRead.experience.length), started: !!p.interview, ai: ai.enabled(store.get().ai.keys), asked: !!p.interview?.askedAi }; };
+  const ivApply = (s) => {
+    const p = s.profile; const a = p.interview.a; const o = interview.toProfile(a); const old = p.cvData;
+    Object.assign(p, o); p.story = interview.toText(a, p.interview.extra);
+    if (!interview.view(p.interview, p, p.cvRead).done) return;
+    p.interview.done = true;
+    if (!old || p.interview.madeCv) { p.cvData = cleanCv(interview.toCv(a, p, old || p.cvRead)); p.interview.madeCv = true; }
+  };
+  handle('iv:get', () => ivView());
+  handle('iv:answer', (id, value) => {
+    id = str(id, 40);
+    store.update(s => {
+      const p = s.profile; p.interview = p.interview || { a: {}, extra: [] };
+      p.interview.a[id] = interview.check(p.interview, p, p.cvRead, id, value);   // throws on a bad answer
+      p.interview.edit = null; ivApply(s);
+    });
+    return ivView();
+  });
+  handle('iv:edit', (id) => {                       // ask one answered question again
+    id = str(id, 40);
+    store.update(s => { const iv = s.profile.interview; if (iv && Object.prototype.hasOwnProperty.call(iv.a, id)) { iv.edit = { id, value: iv.a[id] }; delete iv.a[id]; iv.done = false; } });
+    return ivView();
+  });
+  handle('iv:more', async () => {
+    const st = store.get(); const p = st.profile;
+    if (!p.interview?.done || !ai.enabled(st.ai.keys)) return ivView();
+    const qs = await ai.interviewQuestions(st.ai.keys, p).catch(() => []);
+    store.update(s => { const iv = s.profile.interview; iv.askedAi = true; iv.extra = [...(iv.extra || []), ...qs].slice(0, 8); if (qs.length) iv.done = false; });
+    return ivView();
   });
 
   handle('mail:save', async (m) => {
@@ -342,18 +393,6 @@ function registerIpc() {
   });
 
   // ---- CV builder + LinkedIn profile coach
-  const cleanCv = (c) => {
-    c = obj(c);
-    const S = (v, m) => str(v, m).trim();
-    const list = (a, m = 40, len = 300) => (Array.isArray(a) ? a : []).slice(0, m).map(x => S(x, len)).filter(Boolean);
-    return {
-      lang: c.lang === 'ar' ? 'ar' : 'en', name: S(c.name, 120), title: S(c.title, 160), phone: S(c.phone, 40), email: S(c.email, 120), city: S(c.city, 80),
-      linkedin: S(c.linkedin, 200), summary: S(c.summary, 1500),
-      experience: (Array.isArray(c.experience) ? c.experience : []).slice(0, 10).map(e => ({ role: S(e?.role, 120), company: S(e?.company, 120), place: S(e?.place, 80), from: S(e?.from, 30), to: S(e?.to, 30), bullets: list(e?.bullets, 8, 300) })),
-      education: (Array.isArray(c.education) ? c.education : []).slice(0, 5).map(e => ({ degree: S(e?.degree, 160), school: S(e?.school, 160), year: S(e?.year, 30) })),
-      skills: list(c.skills, 30, 60), certs: list(c.certs, 15, 160), languages: list(c.languages, 6, 60)
-    };
-  };
   handle('cv:parse', (text) => cv.fromText(str(text, 20000)));
   handle('cv:save', (c) => { store.update(s => { s.profile.cvData = cleanCv(c); }); return true; });
   handle('cv:improve', async (c) => {

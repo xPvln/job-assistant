@@ -28,6 +28,10 @@ const DEFAULTS = {
     dailyLimit: 25,
     yearsExp: 0, noticeDays: 0, expectedSalary: '', nationality: '', degree: true, sce: false,
     linkedinUrl: '', about: '', driving: false, gender: '',
+    blocked: [],           // companies to skip (incl. the current employer)
+    facts: null, story: '', // from the interview: answers for forms / text for the AI
+    interview: null,       // { a: {questionId: answer}, extra: [], edit, done }
+    cvRead: null,          // what the app understood from the uploaded CV
     cvData: null           // structured CV for the CV builder
   },
   mail: { user: '', pass: '' },  // Gmail address + App Password (encrypted with the file)

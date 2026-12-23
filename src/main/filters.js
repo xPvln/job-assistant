@@ -72,6 +72,15 @@ function cityOk(job, cities) {
   return false;
 }
 
+// A company the user asked to skip (or works for now). Short names must match
+// the company field; the ad text is only searched for names of 5+ letters.
+function isBlocked(job, name) {
+  const w = norm(name).replace(/^(شركه|مؤسسه|موسسه)\s+/, '').trim();
+  if (w.length < 3) return false;
+  const word = (t) => (' ' + norm(t).replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ').includes(' ' + w.replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ');
+  return word(job.company) || word(job.title) || (w.length >= 5 && word(job.text));
+}
+
 // Returns { ok: true } or { ok: false, reason }.
 function evaluate(job, profile) {
   const titleText = `${job.title} ${job.text || ''}`;
@@ -79,6 +88,8 @@ function evaluate(job, profile) {
     return { ok: false, reason: 'المسمى ما يطابق تخصصك' };
   if (profile.exclude.length && hasAny(job.title, profile.exclude))
     return { ok: false, reason: 'المسمى فيه كلمة مستبعدة' };
+  if ((profile.blocked || []).some(b => isBlocked(job, b)))
+    return { ok: false, reason: 'شركة طلبت أتخطاها' };
   const c = cityOk(job, profile.cities);
   if (c === false) return { ok: false, reason: 'المدينة خارج اختيارك' };
   const yrs = requiredYears(titleText);

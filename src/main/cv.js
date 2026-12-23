@@ -123,8 +123,8 @@ const HEADINGS = {
   summary: /^(summary|professional summary|profile|about me|objective|career objective|نبذة|نبذة مهنية|نبذه|الملخص|ملخص|الهدف الوظيفي|الهدف|نبذة عني)$/i,
   experience: /^(experience|work experience|professional experience|employment history|work history|الخبرات|الخبرة|الخبرات العملية|الخبرة العملية|الخبرات المهنية|الخبرة المهنية|الخبرات السابقة)$/i,
   education: /^(education|academic background|qualifications|التعليم|المؤهلات|المؤهل العلمي|المؤهلات العلمية|التعليم والمؤهلات)$/i,
-  skills: /^(skills|key skills|technical skills|core competencies|المهارات|مهارات|المهارات التقنية|المهارات الشخصية)$/i,
-  certs: /^(certifications|certificates|courses|training|licenses|الشهادات|الدورات|الدورات التدريبية|الشهادات والدورات|الرخص المهنية)$/i,
+  skills: /^(skills|key skills|core skills|professional skills|technical skills|core competencies|المهارات|مهارات|المهارات التقنية|المهارات الشخصية)$/i,
+  certs: /^(certifications|certificates|certifications (?:&|and) (?:memberships|training|courses)|courses (?:&|and) certifications|courses|training|licenses|الشهادات|الدورات|الدورات التدريبية|الشهادات والدورات|الرخص المهنية)$/i,
   languages: /^(languages|اللغات|لغات)$/i
 };
 
@@ -171,25 +171,39 @@ function fromText(text) {
 
   if (sections.education) {
     cv.education = [];
-    for (const l of body('education')) {
-      const y = l.match(/(19|20)\d{2}/);
+    const DEG = /(bachelor|master|b\.?\s?sc|m\.?\s?sc|ph\.?\s?d|diploma|high school|بكالوريوس|بكالريوس|ماجستير|دكتوراه|دبلوم|ثانوي)/i;
+    const edu = body('education'); const strict = edu.some(l => DEG.test(l));
+    for (const l of edu) {
       const isBullet = /^[•▪●◦\-–*·]/.test(l);
       const last = cv.education[cv.education.length - 1];
-      if (last && !last.school && !isBullet && !y) { last.school = l; continue; }
-      const parts = bulletStrip(l).split(/\s+[-–|,،]\s+|\s+at\s+|\s+من\s+/);
-      cv.education.push({ degree: (parts[0] || '').replace(DATE_RANGE, '').replace(/(19|20)\d{2}/, '').trim(), school: (parts[1] || '').replace(/(19|20)\d{2}/, '').trim(), year: y ? y[0] : '' });
+      const range = l.match(DATE_RANGE); const ys = l.match(/(19|20)\d{2}/g) || [];
+      const year = range && /\d{4}/.test(range[2]) ? range[2].match(/\d{4}/)[0] : ys[ys.length - 1] || '';
+      const bare = bulletStrip(l).replace(DATE_RANGE, '').replace(/(19|20)\d{2}/, '').replace(/[|,،\-–\s]+$/, '').trim();
+      if (last && !last.school && !isBullet && !DEG.test(l)) { last.school = bare; last.year = last.year || year; continue; }
+      if (strict && !DEG.test(l)) continue;             // notes and projects under a degree
+      const parts = bare.split(/\s+[-–|,،]\s+|\s*\|\s*|\s+at\s+|\s+من\s+/);
+      cv.education.push({ degree: (parts[0] || '').trim(), school: (parts[1] || '').trim(), year });
     }
   }
 
   if (sections.experience) {
     cv.experience = [];
-    let job = null;
-    for (const l of body('experience')) {
-      const isBullet = /^[•▪●◦\-–*·]/.test(l);
+    let job = null; const ex = body('experience');
+    const bulletRe = /^[•▪●◦\-–*·]/;
+    for (let i = 0; i < ex.length; i++) {
+      const l = ex[i]; const isBullet = bulletRe.test(l); const next = ex[i + 1] || '';
       if (isBullet && job) { job.bullets.push(bulletStrip(l)); continue; }
       const d = l.match(DATE_RANGE);
-      if (job && !isBullet && !job.company && !d && job.bullets.length === 0) { job.company = l; continue; }
       if (job && d && !job.from && job.bullets.length === 0 && l.replace(DATE_RANGE, '').trim().length < 3) { job.from = d[1]; job.to = d[2]; continue; }
+      if (job && !d) {
+        if (!job.company && !job.bullets.length) { job.company = l; continue; }
+        // No date here or on the next line: still the same job (a wrapped line or a note).
+        const newJob = DATE_RANGE.test(next) && !bulletRe.test(next) && next.replace(DATE_RANGE, '').trim().length < 60 && l.length < 90 && !/[.،,؛;]$/.test(l);
+        if (job.from && !newJob) {
+          if (job.bullets.length) job.bullets[job.bullets.length - 1] += ' ' + l; else job.bullets.push(l);
+          continue;
+        }
+      }
       job = { role: '', company: '', place: '', from: d ? d[1] : '', to: d ? d[2] : '', bullets: [] };
       const rest = l.replace(DATE_RANGE, '').replace(/[|,،\-–\s]+$/, '').trim();
       const parts = rest.split(/\s+[-–|@]\s+|\s+at\s+|\s+في\s+|\s*[|]\s*/);
@@ -197,6 +211,14 @@ function fromText(text) {
       job.company = (parts[1] || '').trim();
       job.place = (parts[2] || '').trim();
       cv.experience.push(job);
+    }
+    for (const j of cv.experience) {                      // "Company – City" on its own line
+      const m = !j.place && j.company.match(/^(.+?)\s+[-–|]\s+([^-–|]+)$/);
+      if (m) { j.company = m[1].trim(); j.place = m[2].trim(); }
+      const c = !j.place && j.company.match(/^(.+?)،\s*([^،]+)$/);
+      if (c) { j.company = c[1].trim(); j.place = c[2].trim(); }
+      const y = (v) => +((String(v).match(/(19|20)\d{2}/) || [])[0] || 0);   // right-to-left PDFs can swap the two dates
+      if (y(j.from) && y(j.to) && y(j.from) > y(j.to)) [j.from, j.to] = [j.to, j.from];
     }
   }
   return cv;

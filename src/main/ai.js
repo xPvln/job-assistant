@@ -67,13 +67,15 @@ async function test(keys) {
 
 // ---------- task helpers (all return null when AI is unavailable) ----------
 const who = (p) => `Candidate: ${p.fullName}. Target roles: ${(p.titles || []).join(', ')}. Cities: ${(p.cities || []).join(', ')}. ` +
-  `Years of experience: ${p.yearsExp || 'n/a'}. Background: ${(p.about || '').slice(0, 1500)}`;
+  `Years of experience: ${p.yearsExp || 'n/a'}. Background: ${(p.about || '').slice(0, 1500)}` +
+  (p.story ? `\nWhat the candidate told us (facts, use only these):\n${p.story.slice(0, 5000)}` : '');
 
 // Answer one application-form question. options = [] for free text.
 async function answerQuestion(keys, profile, q, options = [], kind = 'text') {
   const sys = 'You fill job application forms truthfully for the candidate. Never invent certificates or degrees the background does not mention. ' +
     'Never state a salary number unless the background gives one; for salary questions answer "Negotiable" if text is allowed. ' +
-    'For yes/no about willingness, availability, relocation in Saudi Arabia or work authorization answer Yes. Keep answers short.';
+    'For yes/no about willingness, availability or work authorization answer Yes unless the candidate said otherwise. ' +
+    'If the candidate has no experience in what is asked, say so (No / 0). Never name a current salary. Keep answers short.';
   const u = `${who(profile)}\nQuestion: ${q}\n` + (options.length ? `Choose exactly one of these options and reply with it verbatim: ${JSON.stringify(options)}` :
     kind === 'number' ? 'Reply with a single whole number only.' : 'Reply with a short answer (max 2 sentences).');
   const a = await chat(keys, sys, u, { maxTokens: 120 });
@@ -107,4 +109,13 @@ async function improveCv(keys, profile, cv) {
   return chatJSON(keys, sys, JSON.stringify({ target: profile.titles, cv }).slice(0, 10000), { maxTokens: 2500 });
 }
 
-module.exports = { PROVIDERS, ORDER, enabled, available, chat, chatJSON, test, answerQuestion, coverNote, draftReply, profileSuggestions, improveCv, lastError: () => lastError };
+// A few extra interview questions about gaps in what the user told us.
+async function interviewQuestions(keys, profile) {
+  const sys = 'You interview a job seeker so their applications can be specific and true. Read what they already said and return JSON {"questions": ["..."]} ' +
+    'with 3 to 5 short follow-up questions in Saudi Arabic dialect about missing, concrete details that employers in their target roles ask about ' +
+    '(scope, numbers, tools, responsibilities, results). Do not repeat anything already answered. Never ask for ID numbers, passwords, bank details, religion, health or family status.';
+  const r = await chatJSON(keys, sys, who(profile), { maxTokens: 500 });
+  return Array.isArray(r?.questions) ? r.questions.filter(q => typeof q === 'string' && q.trim().length > 5).map(q => q.trim().slice(0, 300)).slice(0, 5) : [];
+}
+
+module.exports = { interviewQuestions, PROVIDERS, ORDER, enabled, available, chat, chatJSON, test, answerQuestion, coverNote, draftReply, profileSuggestions, improveCv, lastError: () => lastError };
