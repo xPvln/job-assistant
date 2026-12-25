@@ -25,24 +25,35 @@ async function jdState() {
   return 'empty';
 }
 // Select one job title in the "المسمى الوظيفي" filter and apply.
+// Narrow windows hide the filters behind a button and use a second copy of them,
+// so always work with the copy that is on screen.
 async function jdTitleFilter(title) {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const ch = document.querySelectorAll('.choices')[0];
+  const vis = e => e.getClientRects().length > 0;
+  const applyBtn = () => [...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith('تطبيق الاختيارات') && vis(b));
+  if (!applyBtn()) {
+    const open = [...document.querySelectorAll('a.filter-button, button.filter-button')].find(vis);
+    if (open) open.click();
+    for (let i = 0; i < 12 && !applyBtn(); i++) await sleep(500);
+  }
+  const ch = [...document.querySelectorAll('.choices')].find(vis);
   if (!ch) return 'nofilter';
-  ch.querySelectorAll('button[aria-label*="Remove item"]').forEach(b => b.click());
-  // specialty chip hides many ads — remove it if present
-  document.querySelectorAll('.choices').forEach(c => {
-    if (c !== ch) c.querySelectorAll('button[aria-label*="Remove item"]').forEach(b => b.click());
-  });
+  // drop preset chips (specialty etc.), they hide many ads
+  document.querySelectorAll('.choices').forEach(c => { if (vis(c)) c.querySelectorAll('button[aria-label*="Remove item"]').forEach(b => b.click()); });
   await sleep(500);
   const n = x => x.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652]/g, '').replace(/\s+/g, ' ').trim();
-  const opt = [...ch.querySelectorAll('.choices__item--choice')].find(o => n(o.innerText) === n(title));
+  const opt = [...ch.querySelectorAll('.choices__item--choice')].find(o => n(o.textContent) === n(title));
   if (!opt) return 'notitle';
   opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); opt.click();
   await sleep(500);
-  const ap = [...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith('تطبيق الاختيارات') && b.offsetParent);
+  const ap = applyBtn();
   if (!ap) return 'noapply';
-  ap.click(); await sleep(4000);
+  ap.click();
+  // the list empties while loading; wait for the cards to come back
+  const cards = () => [...document.querySelectorAll('button, a')].some(x => x.innerText.trim() === 'التفاصيل');
+  await sleep(1500);
+  for (let i = 0; i < 24 && !cards(); i++) await sleep(500);
+  await sleep(500);
   return 'ok';
 }
 function jdCards() {
@@ -61,9 +72,16 @@ function jdCards() {
   });
 }
 async function jdPage(dir) {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const b = [...document.querySelectorAll('button,a')].find(x => new RegExp(dir + ' page', 'i').test(x.getAttribute('aria-label') || ''));
   if (!b || b.disabled) return false;
-  b.click(); await new Promise(r => setTimeout(r, 3500)); return true;
+  b.click();
+  // the list empties while loading; wait for the cards to come back
+  const cards = () => [...document.querySelectorAll('button, a')].some(x => x.innerText.trim() === 'التفاصيل');
+  await sleep(1500);
+  for (let i = 0; i < 24 && !cards(); i++) await sleep(500);
+  await sleep(500);
+  return true;
 }
 function jdOpenDetails(key) {
   const btns = [...document.querySelectorAll('button, a')].filter(b => b.innerText.trim() === 'التفاصيل');
@@ -94,6 +112,14 @@ async function jdApply() {
 // ---- flow ----
 const gotoPage = (d, dir) => d.run('jdPage', dir).catch(() => false);
 async function rewind(d) { for (let i = 0; i < 10 && await gotoPage(d, 'previous'); i++) { /* back to the first page */ } }
+// The site forgets the filter on every load, so it is chosen again each time.
+async function openList(d, title) {
+  await d.load(EXPLORE, 4000);
+  if (await d.run('jdState') !== 'in') return 'notready';
+  const f = await d.run('jdTitleFilter', title);
+  if (f === 'ok') await rewind(d);
+  return f;
+}
 async function openDetails(d, key) {
   for (let p = 0; p < 4; p++) {
     if (await d.run('jdOpenDetails', key).catch(() => false)) { await sleep(4000); return true; }
@@ -114,10 +140,8 @@ async function run(d, profile, { limit, isKnown, log, stopped = () => false, onR
   const titles = profile.titles.filter(t => /[\u0600-\u06FF]/.test(t)).slice(0, 4);
   for (const title of titles) {
     if (stopped() || results.filter(r => r.status === 'applied').length >= limit) break;
-    await d.load(EXPLORE, 4000);
-    const f = await d.run('jdTitleFilter', title);
-    if (f !== 'ok') { log(`جدارات: المسمى «${title}» غير موجود في قائمة جدارات`); continue; }
-    await rewind(d);
+    const f = await openList(d, title);
+    if (f !== 'ok') { log(f === 'notitle' ? `جدارات: المسمى «${title}» غير موجود في قائمة جدارات` : `جدارات: ما قدرت أفلتر على «${title}» (${f})`); continue; }
     const seen = [];
     for (let p = 0; p < 3; p++) {
       seen.push(...((await d.run('jdCards').catch(() => [])) || []));
@@ -131,9 +155,7 @@ async function run(d, profile, { limit, isKnown, log, stopped = () => false, onR
       if (!c.canApply) { add({ job, status: 'skipped', reason: 'سبق التقديم عليها أو مقفلة' }); continue; }
       const pre = evaluate(job, { ...profile, titles: [] });
       if (!pre.ok) { add({ job, status: 'skipped', reason: pre.reason }); continue; }
-      await d.load(EXPLORE, 4000);
-      await rewind(d);
-      if (!(await openDetails(d, c.key))) { add({ job, status: 'error', reason: 'ما قدرت أفتح التفاصيل' }); continue; }
+      if (await openList(d, title) !== 'ok' || !(await openDetails(d, c.key))) { add({ job, status: 'error', reason: 'ما قدرت أفتح التفاصيل' }); continue; }
       const info = await d.run('jdDetails').catch(() => null);
       if (!info || !info.text) { add({ job, status: 'error', reason: 'ما قدرت أقرأ التفاصيل' }); continue; }
       job.text = `${info.text} الراتب ${info.salaryText} ريال` + (info.years != null ? ` خبرة ${info.years} سنوات` : '');
