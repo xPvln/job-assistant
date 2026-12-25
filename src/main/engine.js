@@ -66,9 +66,9 @@ function applyResult(job, r, summary) {
 async function runNow({ notify, reason = 'manual' } = {}) {
   if (running) return { busy: true };
   running = true; stopRequested = false; notifyRef = notify || null;
-  const log = (m) => progressCb({ type: 'log', text: m });
+  const log = (m) => { if (summary.notes.length < 30) summary.notes.push(String(m).slice(0, 200)); progressCb({ type: 'log', text: m }); };
   const step = (m) => progressCb({ type: 'step', text: m });
-  const summary = { at: new Date().toISOString(), reason, found: 0, matched: 0, applied: 0, needs: 0, skipped: 0, followups: 0, errors: 0, connects: 0, replies: 0, messages: 0 };
+  const summary = { at: new Date().toISOString(), reason, found: 0, matched: 0, applied: 0, needs: 0, skipped: 0, followups: 0, errors: 0, connects: 0, replies: 0, messages: 0, notes: [] };
   const loginNeeded = [];
   let liD = null; let liDay = null;
   const stopped = () => stopRequested;

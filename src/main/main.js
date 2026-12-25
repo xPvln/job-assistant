@@ -139,7 +139,7 @@ function registerIpc() {
     store.update(s => {
       Object.assign(s.profile, {
         fullName: str(p.fullName, 120), email: str(p.email, 120), phone: str(p.phone, 40),
-        titles: arr(p.titles), exclude: arr(p.exclude), cities: arr(p.cities, 10),
+        titles: arr(p.titles), exclude: arr(p.exclude), blocked: arr(p.blocked ?? s.profile.blocked, 30), cities: arr(p.cities, 10),
         maxYears: num(p.maxYears, 0, 40, 5), minSalary: num(p.minSalary, 0, 200000, 0),
         subjectTemplate: str(p.subjectTemplate, 200) || s.profile.subjectTemplate,
         bodyTemplate: str(p.bodyTemplate, 3000) || s.profile.bodyTemplate,
