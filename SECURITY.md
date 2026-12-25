@@ -9,7 +9,8 @@ Musaed (مساعد التوظيف) is a local-only desktop app. There is no back
 | Profile (name, phone, titles, cities, templates), job history | `userData/musaed-data.bin`, encrypted with the OS keychain (DPAPI / macOS Keychain / libsecret) via Electron `safeStorage`, file mode 0600 | No |
 | CV file | Copied to `userData/cv/` under a random name | Only as an attachment in emails you send to employers |
 | Gmail address + App Password | Inside the encrypted data file. If the OS has no real keychain (e.g. Linux without a keyring), the password is **kept in memory only** and never written to disk | Only to `smtp.gmail.com:465` over TLS 1.2+ (certificate verified) |
-| Job-site sessions (Jadarat via Nafath, etc.) | Separate browser partition `persist:sites` | Only to the site you sign in to. The app never reads or stores your Nafath/site credentials |
+| Jadarat session (Nafath) | Your own Chrome profile | Only to jadarat.sa / Nafath. You sign in yourself in Chrome; the app never reads or stores your Nafath credentials or cookies |
+| Other job-site sessions | Separate browser partition `persist:sites` | Only to the site you sign in to |
 | LinkedIn / X sessions | Separate partitions `persist:linkedin` / `persist:x` | Only to linkedin.com / x.com. You type your password in their own page; the app never sees it |
 | Optional AI keys | Like the Gmail password (keychain, or memory only) | Only to the provider you chose (see below) |
 
@@ -72,7 +73,7 @@ Please do **not** open a public issue. Use GitHub's private "Report a vulnerabil
 - إذا أضفت مفتاح ذكاء (اختياري): نص الإعلان وأسئلة النموذج والرسائل ومعلوماتك المهنية وسيرتك تنرسل لمزوّد الذكاء اللي اخترته فقط. بدون مفتاح ما يطلع شي لأي ذكاء.
 - جلسات LinkedIn و X معزولة، وكلمة مرورك تكتبها أنت في صفحتهم والبرنامج ما يشوفها.
 - الشي الوحيد اللي يطلع من جهازك (غير اللي فوق): فتح صفحات مواقع التوظيف، وإرسال إيميلات التقديم من حسابك عن طريق Gmail بشكل مشفّر.
-- تسجيل دخولك في جدارات (نفاذ) يصير داخل نافذة معزولة، والبرنامج ما يشوف ولا يحفظ بيانات دخولك.
+- تسجيل دخولك في جدارات (نفاذ) يصير في كروم حقك، والبرنامج ما يشوف ولا يحفظ بيانات دخولك.
 - زر «احذف كل شي» يمسح كل بياناتك والجلسات من الجهاز.
 - لقيت ثغرة؟ بلّغنا بشكل خاص من GitHub (Security → Report a vulnerability) وليس في الـ Issues العامة.
 

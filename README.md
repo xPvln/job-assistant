@@ -16,7 +16,7 @@
   - **LinkedIn:** من كروم حقك عن طريق إضافة صغيرة مجانية. يقدّم مثل الإنسان: يقرأ الإعلان، يحرّك الماوس، يكتب حرف حرف، وينتظر دقايق بين كل تقديم. Easy Apply ومواقع الشركات.
   - **مواقع الشركات:** لما يكون زر التقديم يودّي لموقع الشركة، يعبّي النموذج ويرسل. إذا الموقع يطلب حساب، ينبّهك تسجّل بنفسك.
   - **بالإيميل:** يرسل سيرتك من Gmail حقك.
-  - **جدارات:** بعد ما تسجّل دخولك بنفاذ بنفسك.
+  - **جدارات:** من كروم حقك، بعد ما تسجّل دخولك بنفاذ بنفسك.
   - **الإيميل المخفي خلف تحقق:** تضغط «اكشف وقدّم» وتحل التحقق، والباقي عليه.
 - **يتواصل مع الريكروترز** في LinkedIn بدعوات تواصل، بحد يومي هادي.
 - **يشيك الردود:** إيميلك ورسائل LinkedIn. إذا جاك رد من شركة ينبّهك، ويصنّفه (مقابلة / اعتذار / عرض)، ويجهّز لك رد.
@@ -87,7 +87,7 @@ npm run dist:win   # بناء نسخة ويندوز (يحتاج ويندوز أ�
 Free, open-source desktop app (Windows / macOS / Linux) that searches Saudi job boards and applies on your behalf on the days you choose.
 
 - **Fully local.** No servers, no telemetry, nothing paid. Data is encrypted with the OS keychain.
-- **Sources:** LinkedIn (jobs + hiring posts), Jadarat (you sign in with Nafath), jobs-arab.com, mourjan.com, Workable, Google, X (read-only).
+- **Sources:** LinkedIn (jobs + hiring posts), Jadarat (in your own Chrome; you sign in with Nafath), jobs-arab.com, mourjan.com, Workable, Google, X (read-only).
 - **Applies by:** LinkedIn Easy Apply, company career sites (common ATS forms; sites that need an account are handed to you), email from your own Gmail (App Password over TLS), Jadarat, and a "reveal & apply" flow for CAPTCHA-protected emails.
 - **Also:** recruiter outreach on LinkedIn, Gmail + LinkedIn reply tracking with interview/rejection detection, an ATS-friendly CV builder (PDF), LinkedIn profile suggestions, follow-ups, notifications, and an always-current Excel tracker.
 - **Optional free AI** (Gemini / Groq / OpenRouter keys, with automatic fallback). Without a key everything still works using rules and templates.
