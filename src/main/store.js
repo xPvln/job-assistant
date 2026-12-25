@@ -74,17 +74,18 @@ function strongEncrypt() {
   return true;
 }
 
+function readFile(file) {
+  const raw = fs.readFileSync(file);
+  const text = raw.slice(0, 5).toString() === 'PLAIN' ? raw.slice(5).toString('utf8') : safeStorage.decryptString(raw);
+  return deepMerge(structuredClone(DEFAULTS), JSON.parse(text));
+}
+// Setup must survive every update: if the data file can't be read, use the last
+// good copy, and never let empty defaults replace a file we couldn't open.
 function load() {
   if (cache) return cache;
-  try {
-    const raw = fs.readFileSync(FILE());
-    let text;
-    if (raw.slice(0, 5).toString() === 'PLAIN') text = raw.slice(5).toString('utf8');
-    else text = safeStorage.decryptString(raw);
-    cache = deepMerge(structuredClone(DEFAULTS), JSON.parse(text));
-  } catch {
-    cache = structuredClone(DEFAULTS);
-  }
+  try { cache = readFile(FILE()); try { fs.copyFileSync(FILE(), FILE() + '.bak'); } catch {} return cache; } catch {}
+  if (fs.existsSync(FILE())) try { fs.copyFileSync(FILE(), FILE() + '.unreadable'); } catch {}
+  try { cache = readFile(FILE() + '.bak'); } catch { cache = structuredClone(DEFAULTS); }
   return cache;
 }
 
@@ -127,7 +128,7 @@ function cvDir() { return path.join(app.getPath('userData'), 'cv'); }
 function wipeAll() {
   clearTimeout(writeTimer);
   cache = structuredClone(DEFAULTS);
-  for (const f of [FILE(), FILE() + '.tmp']) { try { fs.rmSync(f, { force: true }); } catch {} }
+  for (const f of [FILE(), FILE() + '.tmp', FILE() + '.bak', FILE() + '.unreadable']) { try { fs.rmSync(f, { force: true }); } catch {} }
   try { fs.rmSync(cvDir(), { recursive: true, force: true }); } catch {}
   try { fs.rmSync(path.join(app.getPath('userData'), 'photos'), { recursive: true, force: true }); } catch {}   // LinkedIn photo / cover
 }

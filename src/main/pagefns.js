@@ -48,6 +48,7 @@ function all() {
       ...require('./formfill').PAGE,
       ...require('./sources/linkedin').PAGE,
       ...require('./sources/external').PAGE,
+      ...require('./sources/jadarat').PAGE,
       ...require('./sources/liprofile').PAGE,
       setFileFromBytes, pageInfo, rectOf, selectAllIn
     };

@@ -261,7 +261,7 @@ function registerIpc() {
     return true;
   });
 
-  handle('jadarat:login', (fresh) => engine.jadaratLogin(fresh === true));
+  handle('jadarat:login', () => engine.jadaratLogin());
 
 
   handle('chrome:token', () => store.get().chrome.token);

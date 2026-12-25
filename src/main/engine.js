@@ -184,14 +184,19 @@ async function runNow({ notify, reason = 'manual' } = {}) {
 
     // 3) Jadarat (only works while the user is signed in)
     if (st.sources.jadarat && !stopped()) {
-      step('أشيك جدارات…');
-      const left = Math.max(0, limit - summary.applied);
-      const r = await jadarat.run(p, { limit: left, isKnown: known, log });
-      store.update(s => { s.jadaratSignedIn = r.signedIn; });
-      if (!r.signedIn) loginNeeded.push('جدارات');
-      for (const x of r.results) {
-        record(x.job, { status: x.status, reason: x.reason, method: 'جدارات', appliedAt: x.status === 'applied' ? new Date().toISOString() : undefined });
-        if (x.status === 'applied') summary.applied++; else if (x.status === 'skipped') summary.skipped++; else summary.errors++;
+      if (!bridge.connected()) { log('جدارات: افتح كروم وتأكد إن إضافة «مساعد التوظيف» متصلة'); if (!loginNeeded.includes('إضافة كروم')) loginNeeded.push('إضافة كروم'); }
+      else {
+        step('أشيك جدارات في كروم…');
+        const jd = liD || drivers.chrome(bridge, st.profile.cvName);
+        try {
+          const r = await jadarat.run(jd, p, { limit: Math.max(0, limit - summary.applied), isKnown: known, log, stopped, onResult: (x) => {
+            record(x.job, { status: x.status, reason: x.reason, method: 'جدارات', appliedAt: x.status === 'applied' ? new Date().toISOString() : undefined });
+            if (x.status === 'applied') summary.applied++; else if (x.status === 'skipped') summary.skipped++; else summary.errors++;
+          } });
+          if (r.signedIn !== null) store.update(s => { s.jadaratSignedIn = r.signedIn; });
+          if (r.signedIn === false) loginNeeded.push('جدارات');
+        } catch (e) { summary.errors++; log('جدارات: ' + e.message); }
+        finally { if (!liD) await jd.close(); }
       }
     }
 
@@ -321,31 +326,12 @@ function openSite(url, title, partition) {
   return win;
 }
 
-// Jadarat sign-in. Its firewall sometimes answers with a bare "Request Rejected"
-// page (often a stuck session): explain it, and offer to start a fresh session.
-const JD_HOSTS = /(^|\.)(jadarat\.sa|nafath\.sa|iam\.gov\.sa|hrdf\.org\.sa|taqat\.sa)$/;
-async function resetJadarat() {
-  const ses = B.sitesSession();
-  for (const c of await ses.cookies.get({})) {
-    const h = String(c.domain || '').replace(/^\./, '');
-    if (JD_HOSTS.test(h)) await ses.cookies.remove(`https://${h}${c.path || '/'}`, c.name).catch(() => {});
-  }
-  for (const origin of ['https://jadarat.sa', 'https://www.jadarat.sa']) await ses.clearStorageData({ origin }).catch(() => {});
-  store.update(s => { s.jadaratSignedIn = false; });
-}
-let jdWin = null;
-async function jadaratLogin(fresh) {
-  if (jdWin && !jdWin.isDestroyed()) { if (!fresh) { jdWin.show(); jdWin.focus(); return true; } jdWin.destroy(); }
-  if (fresh) { if (running) throw new Error('انتظر لين تخلص الجولة وجرّب'); await resetJadarat(); }
-  const w = jdWin = openSite(jadarat.EXPLORE, 'سجّل دخولك في جدارات بنفاذ ثم أغلق النافذة');
-  w.webContents.on('did-finish-load', async () => {
-    const t = await B.run(w, () => document.title + ' ' + (document.body ? document.body.innerText.slice(0, 300) : '')).catch(() => '');
-    if (!/requested URL was rejected/i.test(t) || w.isDestroyed()) return;
-    const r = await require('electron').dialog.showMessageBox(w, { type: 'warning', title: 'جدارات', buttons: ['ابدأ من جديد', 'سكّر'], defaultId: 0, cancelId: 1,
-      message: 'موقع جدارات رفض الطلب', detail: 'هذا من جدار الحماية في موقعهم. اضغط «ابدأ من جديد» عشان أمسح جلسة جدارات القديمة وأفتحها لك. إذا تكررت: طفّ الـVPN، أو جرّب نت ثاني، أو انتظر شوي.' });
-    if (w.isDestroyed()) return;
-    if (r.response === 0) jadaratLogin(true).catch(() => {}); else w.close();
-  });
+// Jadarat sign-in happens in the user's own Chrome: Nafath refuses windows inside the app.
+async function jadaratLogin() {
+  if (!bridge.connected()) throw new Error('جدارات صار يشتغل من كروم: افتح كروم واربط إضافة «مساعد التوظيف» أول');
+  try { await bridge.call('openJadarat', {}, 15000); }
+  catch (e) { if (/unknown method/.test(e.message)) throw new Error('إضافة كروم قديمة: افتح صفحة الإضافات في كروم واضغط 🔄 على «مساعد التوظيف»'); throw e; }
+  store.update(s => { s.jadaratSignedIn = null; });          // checked again in the next run
   return true;
 }
 
