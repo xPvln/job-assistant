@@ -173,9 +173,9 @@ function formSources(src) {
   ];
   return [
     h('div', {}, rows.map(([k, t, d]) => toggleRow(t, d, src[k], v => src[k] = v))),
-    box('login', '', h('b', {}, 'تسجيل دخول جدارات'), 'اضغط الزر، سجّل دخولك بنفاذ في النافذة اللي تطلع، وبعدها سكّرها.',
-      h('div', {}, h('button', { class: 'btn sm', onclick: () => safe(() => window.api.jadaratLogin()) }, ic('login'), 'سجّل دخول جدارات'), ' ',
-        h('button', { class: 'btn ghost sm', onclick: () => safe(() => window.api.jadaratLogin(true)) }, 'ما ضبط؟ ابدأ من جديد'))),
+    (S.chromeStatus || {}).connected ? null : chromeBox('جدارات وLinkedIn يشتغلون من كروم حقك، عن طريق إضافة صغيرة مجانية.'),
+    box('login', '', h('b', {}, 'تسجيل دخول جدارات'), 'يفتح لك جدارات في كروم. سجّل دخولك بنفاذ، وبعدها اضغط «قدّم الحين».',
+      h('div', {}, h('button', { class: 'btn sm', onclick: () => safe(() => window.api.jadaratLogin()) }, ic('login'), 'سجّل دخول جدارات'))),
     box('login', '', h('b', {}, 'تسجيل دخول X'), 'إذا شغّلت X، سجّل دخولك مرة وحدة. البرنامج يقرأ بس.',
       h('div', {}, h('button', { class: 'btn sm', onclick: () => window.api.xLogin() }, ic('login'), 'سجّل دخول X')))
   ];
@@ -197,17 +197,13 @@ function formFacts(p) {
     toggleRow('عندي رخصة قيادة', '', !!p.driving, v => p.driving = v)
   ];
 }
-function formLinkedIn(L) {
+// Pairing with the user's own Chrome (used by LinkedIn and Jadarat).
+function chromeBox(why, note = '') {
   const cs = S.chromeStatus || {};
   const code = h('code', { class: 'pair', dir: 'ltr' }, '••••••••');
   window.api.chromeToken().then(t => { code.textContent = t || '—'; });
-  const paused = L.pauseUntil && Date.parse(L.pauseUntil) > Date.now();
-  return [
-    box('alert', 'warn', h('b', {}, 'قبل ما تشغّل LinkedIn'), 'LinkedIn يمنع الأدوات الآلية في شروطه، وممكن يقيّد الحساب مؤقتاً. البرنامج يقدّم مثل الإنسان: يقرأ الإعلان، يحرّك الماوس، ويكتب حرف حرف، وينتظر دقايق بين كل تقديم، وما يشتغل بالليل، ويوقف 24 ساعة لحاله إذا LinkedIn طلب تحقق. بس ما فيه شي مضمون 100٪، والقرار لك.',
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!L.accepted, onchange: e => L.accepted = e.target.checked }), ' فهمت وأبي أشغّله على حسابي')),
-    paused ? box('alert', 'warn inline', h('span', {}, 'LinkedIn موقوف للأمان لين ' + new Date(L.pauseUntil).toLocaleString('ar-SA')), ' ', h('button', { class: 'btn sm', onclick: async () => { await window.api.saveLinkedIn({ resume: true }); refresh(); } }, 'شغّله الحين')) : null,
-    box('in', cs.connected ? '' : 'warn', h('b', {}, cs.connected ? '✓ كروم متصل' : 'اربط كروم (مرة وحدة)'),
-      'البرنامج يقدّم في LinkedIn من كروم حقك وبحسابك اللي مسجّل فيه، عن طريق إضافة صغيرة مجانية.',
+  return box('in', cs.connected ? '' : 'warn', h('b', {}, cs.connected ? '✓ كروم متصل' : 'اربط كروم (مرة وحدة)'),
+      why,
       cs.connected ? null : h('ol', { class: 'steplist' },
         h('li', {}, 'في كروم افتح صفحة الإضافات: اكتب chrome://extensions في شريط العنوان'),
         h('li', {}, 'شغّل «وضع المطوّر» فوق يمين'),
@@ -216,7 +212,15 @@ function formLinkedIn(L) {
       h('div', { class: 'inrow' }, code,
         h('button', { class: 'btn sm', onclick: () => { navigator.clipboard.writeText(code.textContent).then(() => toast('انسخ ✓')); } }, 'انسخ الرمز'),
         h('button', { class: 'btn ghost sm', onclick: async () => { const t = await safe(() => window.api.chromeNewToken()); if (t) { code.textContent = t; toast('رمز جديد، الصقه في الإضافة'); } } }, 'رمز جديد')),
-      h('div', { class: 'small muted' }, 'تأكد إنك مسجّل دخول في LinkedIn داخل كروم. لما يشتغل، كروم يكتب فوق إن الإضافة «تتحكم في المتصفح»، هذا طبيعي.')),
+      h('div', { class: 'small muted' }, note + 'لما يشتغل، كروم يكتب فوق إن الإضافة «تتحكم في المتصفح»، هذا طبيعي.'));
+}
+function formLinkedIn(L) {
+  const paused = L.pauseUntil && Date.parse(L.pauseUntil) > Date.now();
+  return [
+    box('alert', 'warn', h('b', {}, 'قبل ما تشغّل LinkedIn'), 'LinkedIn يمنع الأدوات الآلية في شروطه، وممكن يقيّد الحساب مؤقتاً. البرنامج يقدّم مثل الإنسان: يقرأ الإعلان، يحرّك الماوس، ويكتب حرف حرف، وينتظر دقايق بين كل تقديم، وما يشتغل بالليل، ويوقف 24 ساعة لحاله إذا LinkedIn طلب تحقق. بس ما فيه شي مضمون 100٪، والقرار لك.',
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!L.accepted, onchange: e => L.accepted = e.target.checked }), ' فهمت وأبي أشغّله على حسابي')),
+    paused ? box('alert', 'warn inline', h('span', {}, 'LinkedIn موقوف للأمان لين ' + new Date(L.pauseUntil).toLocaleString('ar-SA')), ' ', h('button', { class: 'btn sm', onclick: async () => { await window.api.saveLinkedIn({ resume: true }); refresh(); } }, 'شغّله الحين')) : null,
+    chromeBox('البرنامج يقدّم في LinkedIn من كروم حقك وبحسابك اللي مسجّل فيه، عن طريق إضافة صغيرة مجانية.', 'تأكد إنك مسجّل دخول في LinkedIn داخل كروم. '),
     toggleRow('قدّم على الوظايف (Easy Apply)', 'يعبّي النموذج ويرفع سيرتك ويرسل.', !!L.easyApply, v => L.easyApply = v),
     toggleRow('قدّم في مواقع الشركات', 'لما يكون زر «تقديم» يودّي لموقع الشركة. إذا الموقع يبي حساب أنبهك.', !!L.external, v => L.external = v),
     toggleRow('دوّر في منشورات التوظيف', 'وإذا فيها إيميل أرسل سيرتك.', !!S.sources.linkedinPosts, v => S.sources.linkedinPosts = v),
@@ -402,8 +406,8 @@ function viewHome() {
     updateBox(),
     progressBox(),
     !S.profile.interview?.done ? box('user', 'inline', h('span', {}, 'جاوب على أسئلتي عن خبرتك عشان تصير تقديماتك أقوى.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'me'; render(); } }, S.profile.interview ? 'كمّل الأسئلة' : 'نبدأ')) : null,
-    S.sources.jadarat && S.jadaratSignedIn === false ? box('login', 'warn inline', h('span', {}, 'جدارات تحتاج تسجيل دخولك عشان أقدّم فيها.'), ' ', h('button', { class: 'btn sm', onclick: () => window.api.jadaratLogin() }, 'سجّل دخول')) : null,
-    S.sources.linkedin && S.linkedin.accepted && !(S.chromeStatus || {}).connected ? box('in', 'warn inline', h('span', {}, 'إضافة كروم مو متصلة: افتح كروم عشان أقدّم في LinkedIn.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; render(); } }, 'الإعدادات')) : null,
+    S.sources.jadarat && S.jadaratSignedIn === false && (S.chromeStatus || {}).connected ? box('login', 'warn inline', h('span', {}, 'جدارات تحتاج تسجيل دخولك عشان أقدّم فيها.'), ' ', h('button', { class: 'btn sm', onclick: () => safe(() => window.api.jadaratLogin()) }, 'سجّل دخول')) : null,
+    (S.sources.jadarat || (S.sources.linkedin && S.linkedin.accepted)) && !(S.chromeStatus || {}).connected ? box('in', 'warn inline', h('span', {}, 'إضافة كروم مو متصلة: افتح كروم عشان أقدّم في LinkedIn وجدارات.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; render(); } }, 'الإعدادات')) : null,
     S.sources.linkedin && S.linkedin.accepted && (S.chromeStatus || {}).connected && S.linkedinSignedIn === false ? box('in', 'warn inline', h('span', {}, 'سجّل دخولك في LinkedIn داخل كروم.')) : null,
     S.sources.linkedin && !S.linkedin.accepted ? box('in', 'warn inline', h('span', {}, 'LinkedIn مقفل لين توافق على التنبيه في الإعدادات.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; render(); } }, 'الإعدادات')) : null,
     (S.runs[0]?.loginNeeded || []).includes('X') ? box('login', 'warn inline', h('span', {}, 'X يحتاج تسجيل دخولك.'), ' ', h('button', { class: 'btn sm', onclick: () => window.api.xLogin() }, 'سجّل دخول')) : null,
