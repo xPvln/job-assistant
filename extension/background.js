@@ -126,6 +126,11 @@ async function handle(method, p) {
     pendingFile = { tab, path: p.path, at: Date.now() };
     return true;
   }
+  if (method === 'openJadarat') {
+    // The user signs in here himself; this window is his, the extension never drives it.
+    await chrome.windows.create({ url: 'https://jadarat.sa/Jadarat/ExploreJobs', focused: true, width: 1200, height: 850 });
+    return true;
+  }
   if (method === 'url') { const tab = await ensureTab(); return (await chrome.tabs.get(tab)).url || ''; }
   if (method === 'close') { pendingFile = null; if (attachedTab != null) { try { await chrome.debugger.detach({ tabId: attachedTab }); } catch { } attachedTab = null; } if (workWin != null) { try { await chrome.windows.remove(workWin); } catch { } } workWin = null; workTab = null; return true; }
   throw new Error('unknown method');

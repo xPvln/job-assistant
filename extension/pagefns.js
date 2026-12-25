@@ -188,6 +188,83 @@ const FNS = Object.freeze({
   f.setAttribute('data-musaed-file', '1');
   return '[data-musaed-file="1"]';
 },
+  "jdState": async function jdState() {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  if (!/(^|\.)jadarat\.sa$/.test(location.hostname)) return 'out';
+  for (let i = 0; i < 30; i++) {
+    const t = document.body ? document.body.innerText : '';
+    if (/requested URL was rejected/i.test(t)) return 'rejected';
+    if (t.includes('سجل الدخول للتقديم')) return 'out';
+    if (document.querySelector('.choices') && [...document.querySelectorAll('button, a')].some(b => b.innerText.trim() === 'التفاصيل')) return 'in';
+    await sleep(500);
+  }
+  return 'empty';
+},
+  "jdTitleFilter": async function jdTitleFilter(title) {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const ch = document.querySelectorAll('.choices')[0];
+  if (!ch) return 'nofilter';
+  ch.querySelectorAll('button[aria-label*="Remove item"]').forEach(b => b.click());
+  // specialty chip hides many ads — remove it if present
+  document.querySelectorAll('.choices').forEach(c => {
+    if (c !== ch) c.querySelectorAll('button[aria-label*="Remove item"]').forEach(b => b.click());
+  });
+  await sleep(500);
+  const n = x => x.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652]/g, '').replace(/\s+/g, ' ').trim();
+  const opt = [...ch.querySelectorAll('.choices__item--choice')].find(o => n(o.innerText) === n(title));
+  if (!opt) return 'notitle';
+  opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); opt.click();
+  await sleep(500);
+  const ap = [...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith('تطبيق الاختيارات') && b.offsetParent);
+  if (!ap) return 'noapply';
+  ap.click(); await sleep(4000);
+  return 'ok';
+},
+  "jdCards": function jdCards() {
+  const btns = [...document.querySelectorAll('button, a')].filter(b => b.innerText.trim() === 'التفاصيل');
+  return btns.map((b, i) => {
+    let c = b; for (let k = 0; k < 10 && c; k++) { c = c.parentElement; if (c && c.innerText.includes('تاريخ النشر')) break; }
+    const t = (c?.innerText || '').replace(/\s+/g, ' ');
+    const lines = (c?.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
+    return {
+      i, title: lines[0] || '', company: lines[1] || '',
+      date: (t.match(/تاريخ النشر:\s*([\d/]+)/) || [])[1] || '',
+      city: (t.match(/[\d/]{10}\s+(\D{2,40}?)\s+القطاع/) || [])[1] || '',
+      canApply: /التفاصيل تقديم/.test(t) && !t.includes('تم التقديم'),
+      key: t.slice(0, 140)
+    };
+  });
+},
+  "jdPage": async function jdPage(dir) {
+  const b = [...document.querySelectorAll('button,a')].find(x => new RegExp(dir + ' page', 'i').test(x.getAttribute('aria-label') || ''));
+  if (!b || b.disabled) return false;
+  b.click(); await new Promise(r => setTimeout(r, 3500)); return true;
+},
+  "jdOpenDetails": function jdOpenDetails(key) {
+  const btns = [...document.querySelectorAll('button, a')].filter(b => b.innerText.trim() === 'التفاصيل');
+  for (const b of btns) {
+    let c = b; for (let k = 0; k < 10 && c; k++) { c = c.parentElement; if (c && c.innerText.includes('تاريخ النشر')) break; }
+    if ((c?.innerText || '').replace(/\s+/g, ' ').slice(0, 140) === key) { b.click(); return true; }
+  }
+  return false;
+},
+  "jdDetails": function jdDetails() {
+  const t = document.body.innerText.replace(/\s+/g, ' ');
+  const sal = (t.match(/دوام (?:كامل|جزئي)\s+([\d,]+(?:\s*(?:الى|إلى|-)\s*[\d,]+)?)/) || [])[1] || '';
+  const yrs = (t.match(/الخبرة العملية\s*(\d+)/) || [])[1];
+  return { text: t.slice(0, 4000), salaryText: sal, years: yrs ? +yrs : null };
+},
+  "jdApply": async function jdApply() {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const b = [...document.querySelectorAll('button,a')].find(x => x.innerText.trim() === 'تقديم' && x.offsetParent);
+  if (!b) return 'nobutton';
+  b.click(); await sleep(2500);
+  const d = [...document.querySelectorAll('[role=dialog], .modal, .popup')].find(x => x.innerText.includes('هل أنت متأكد'));
+  const c = d && [...d.querySelectorAll('button,a')].find(x => x.innerText.trim() === 'تقديم');
+  if (!c) return 'noconfirm';
+  c.click(); await sleep(4000);
+  return document.body.innerText.includes('تم التقديم بنجاح') ? 'ok' : 'unknown';
+},
   "readEditField": function readEditField(label) {
   const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
   const d = document.querySelector('dialog[open], [role=dialog]'); if (!d) return null;
