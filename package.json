@@ -1,7 +1,7 @@
 {
   "name": "musaed",
   "productName": "مساعد التوظيف",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "مساعد التوظيف: برنامج مجاني مفتوح المصدر يبحث عن الوظائف ويقدّم عنك من جهازك، بدون سيرفرات وبدون أي مشاركة لبياناتك.",
   "main": "src/main/main.js",
   "author": "Job Assistant contributors",
