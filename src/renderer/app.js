@@ -14,6 +14,8 @@ const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربع�
 const CITY_PRESETS = ['الرياض', 'جدة', 'مكة', 'المدينة', 'الدمام', 'الخبر', 'الخرج', 'الطائف', 'أبها', 'تبوك', 'بريدة', 'حائل', 'جازان', 'الأحساء', 'الجبيل', 'نجران'];
 const STATUS = { applied: 'تم التقديم', needs_action: 'يحتاجك', skipped: 'تم التخطي', error: 'خطأ', replied: 'ردّوا', interview: 'مقابلة 🎉', rejected: 'اعتذروا', offer: 'عرض وظيفي 🎉' };
 
+// Scrolling the page must never change a number the user typed.
+document.addEventListener('wheel', () => { const a = document.activeElement; if (a && a.type === 'number') a.blur(); }, { passive: true });
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -124,6 +126,7 @@ function formTargets(p) {
       'اكتبها بالعربي والإنجليزي، مثل: مهندس زراعي، Landscape Engineer. في جدارات اكتب المسمى نفس ما هو مكتوب هناك.'),
     field('كلمات ما تبيها في المسمى', chips(p.exclude, { placeholder: 'مثل: مشرف', presets: ['مشرف', 'Supervisor', 'مدير', 'Manager', 'فني', 'مبيعات'] }),
       'أي إعلان مسماه فيه وحدة من هذي الكلمات بأتخطاه.'),
+    field('شركات تبيني أتخطاها (اختياري)', chips(p.blocked = p.blocked || [], { placeholder: 'مثل: شركتك الحالية', presets: [] }), 'ما أقدّم لها أبداً. اكتب الاسم بالعربي وبالإنجليزي.'),
     field('المدن', chips(p.cities, { placeholder: 'اكتب المدينة أو اختر تحت', presets: CITY_PRESETS })),
     h('div', { class: 'row' },
       field('أقصى سنوات خبرة يطلبها الإعلان', h('input', { type: 'number', min: 0, max: 40, value: p.maxYears, oninput: e => p.maxYears = e.target.value }), 'إذا طلب أكثر من كذا أتخطاه.'),
@@ -405,6 +408,7 @@ function viewHome() {
         : h('button', { class: 'btn primary lg', onclick: async () => { await window.api.runNow(); progress = { on: true, text: 'بدأت الجولة…', logs: [] }; render(); } }, 'قدّم الحين', ic('play'))),
     updateBox(),
     progressBox(),
+    !busy && last?.notes?.length ? box('alert', '', h('b', {}, 'ملاحظات آخر جولة'), ...last.notes.slice(-5).map(n => h('div', { class: 'small' }, n))) : null,
     !S.profile.interview?.done ? box('user', 'inline', h('span', {}, 'جاوب على أسئلتي عن خبرتك عشان تصير تقديماتك أقوى.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'me'; render(); } }, S.profile.interview ? 'كمّل الأسئلة' : 'نبدأ')) : null,
     S.sources.jadarat && S.jadaratSignedIn === false && (S.chromeStatus || {}).connected ? box('login', 'warn inline', h('span', {}, 'جدارات تحتاج تسجيل دخولك عشان أقدّم فيها.'), ' ', h('button', { class: 'btn sm', onclick: () => safe(() => window.api.jadaratLogin()) }, 'سجّل دخول')) : null,
     (S.sources.jadarat || (S.sources.linkedin && S.linkedin.accepted)) && !(S.chromeStatus || {}).connected ? box('in', 'warn inline', h('span', {}, 'إضافة كروم مو متصلة: افتح كروم عشان أقدّم في LinkedIn وجدارات.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; render(); } }, 'الإعدادات')) : null,
