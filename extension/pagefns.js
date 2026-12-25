@@ -202,22 +202,31 @@ const FNS = Object.freeze({
 },
   "jdTitleFilter": async function jdTitleFilter(title) {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const ch = document.querySelectorAll('.choices')[0];
+  const vis = e => e.getClientRects().length > 0;
+  const applyBtn = () => [...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith('تطبيق الاختيارات') && vis(b));
+  if (!applyBtn()) {
+    const open = [...document.querySelectorAll('a.filter-button, button.filter-button')].find(vis);
+    if (open) open.click();
+    for (let i = 0; i < 12 && !applyBtn(); i++) await sleep(500);
+  }
+  const ch = [...document.querySelectorAll('.choices')].find(vis);
   if (!ch) return 'nofilter';
-  ch.querySelectorAll('button[aria-label*="Remove item"]').forEach(b => b.click());
-  // specialty chip hides many ads — remove it if present
-  document.querySelectorAll('.choices').forEach(c => {
-    if (c !== ch) c.querySelectorAll('button[aria-label*="Remove item"]').forEach(b => b.click());
-  });
+  // drop preset chips (specialty etc.), they hide many ads
+  document.querySelectorAll('.choices').forEach(c => { if (vis(c)) c.querySelectorAll('button[aria-label*="Remove item"]').forEach(b => b.click()); });
   await sleep(500);
   const n = x => x.replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\u064B-\u0652]/g, '').replace(/\s+/g, ' ').trim();
-  const opt = [...ch.querySelectorAll('.choices__item--choice')].find(o => n(o.innerText) === n(title));
+  const opt = [...ch.querySelectorAll('.choices__item--choice')].find(o => n(o.textContent) === n(title));
   if (!opt) return 'notitle';
   opt.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); opt.click();
   await sleep(500);
-  const ap = [...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith('تطبيق الاختيارات') && b.offsetParent);
+  const ap = applyBtn();
   if (!ap) return 'noapply';
-  ap.click(); await sleep(4000);
+  ap.click();
+  // the list empties while loading; wait for the cards to come back
+  const cards = () => [...document.querySelectorAll('button, a')].some(x => x.innerText.trim() === 'التفاصيل');
+  await sleep(1500);
+  for (let i = 0; i < 24 && !cards(); i++) await sleep(500);
+  await sleep(500);
   return 'ok';
 },
   "jdCards": function jdCards() {
@@ -236,9 +245,16 @@ const FNS = Object.freeze({
   });
 },
   "jdPage": async function jdPage(dir) {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const b = [...document.querySelectorAll('button,a')].find(x => new RegExp(dir + ' page', 'i').test(x.getAttribute('aria-label') || ''));
   if (!b || b.disabled) return false;
-  b.click(); await new Promise(r => setTimeout(r, 3500)); return true;
+  b.click();
+  // the list empties while loading; wait for the cards to come back
+  const cards = () => [...document.querySelectorAll('button, a')].some(x => x.innerText.trim() === 'التفاصيل');
+  await sleep(1500);
+  for (let i = 0; i < 24 && !cards(); i++) await sleep(500);
+  await sleep(500);
+  return true;
 },
   "jdOpenDetails": function jdOpenDetails(key) {
   const btns = [...document.querySelectorAll('button, a')].filter(b => b.innerText.trim() === 'التفاصيل');
