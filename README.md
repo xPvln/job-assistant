@@ -20,7 +20,10 @@
   - **الإيميل المخفي خلف تحقق:** تضغط «اكشف وقدّم» وتحل التحقق، والباقي عليه.
 - **يتواصل مع الريكروترز** في LinkedIn بدعوات تواصل، بحد يومي هادي.
 - **يشيك الردود:** إيميلك ورسائل LinkedIn. إذا جاك رد من شركة ينبّهك، ويصنّفه (مقابلة / اعتذار / عرض)، ويجهّز لك رد.
-- **صانع سيرة ذاتية** PDF تقرأها أنظمة التوظيف (ATS)، و**اقتراحات لبروفايل LinkedIn**.
+- **سيرتك مثل ما هي، أو على مقاس كل وظيفة:** تختار يرسل ملفك بدون أي تغيير، أو يعدّل داخل نفس الملف (PDF أو Word) بنفس الشكل والخط والأماكن، من كلامك وأجوبتك بس، وبالإنجليزي. ملفك الأصلي ما ينلمس.
+- **يجهّز حسابك في LinkedIn كامل:** تقرير بالنواقص والحلول، وبعد موافقتك يعبّي العنوان والنبذة والخبرات ومهامها والتعليم والمهارات واللغات والصورة والغلاف.
+- **يسألك إذا ناقصه شي:** الأسئلة اللي تطلبها الإعلانات والنماذج وما لقاها في سيرتك، تجاوبها مرة وحدة.
+- **صانع سيرة ذاتية** بالإنجليزي للي ما عنده سيرة.
 - **قاعدة بيانات كاملة:** كل وظيفة وحالتها داخل البرنامج، و**ملف Excel يتحدّث لحاله** (المستندات ← مساعد التوظيف ← تقديماتي.xlsx).
 
 ### الذكاء الاصطناعي (اختياري ومجاني)
@@ -89,7 +92,7 @@ Free, open-source desktop app (Windows / macOS / Linux) that searches Saudi job 
 - **Fully local.** No servers, no telemetry, nothing paid. Data is encrypted with the OS keychain.
 - **Sources:** LinkedIn (jobs + hiring posts), Jadarat (in your own Chrome; you sign in with Nafath), jobs-arab.com, mourjan.com, Workable, Google, X (read-only).
 - **Applies by:** LinkedIn Easy Apply, company career sites (common ATS forms; sites that need an account are handed to you), email from your own Gmail (App Password over TLS), Jadarat, and a "reveal & apply" flow for CAPTCHA-protected emails.
-- **Also:** recruiter outreach on LinkedIn, Gmail + LinkedIn reply tracking with interview/rejection detection, an ATS-friendly CV builder (PDF), LinkedIn profile suggestions, follow-ups, notifications, and an always-current Excel tracker.
+- **Also:** recruiter outreach on LinkedIn, Gmail + LinkedIn reply tracking with interview/rejection detection, per-job CV tailoring inside your own PDF/DOCX (same layout, facts only from your CV and answers, off by default), an English CV builder, full LinkedIn profile audit and setup (you approve every change), follow-ups, notifications, and an always-current Excel tracker.
 - **Optional free AI** (Gemini / Groq / OpenRouter keys, with automatic fallback). Without a key everything still works using rules and templates.
 - **LinkedIn note:** LinkedIn's terms forbid automation and may restrict accounts; the app runs slowly with daily limits and only after you accept this.
 
