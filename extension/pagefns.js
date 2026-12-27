@@ -95,7 +95,7 @@ const FNS = Object.freeze({
   const hasFile = !!d.querySelector('input[type=file]');
   const resumeChosen = !!d.querySelector('input[type=radio]:checked') || /\.pdf|\.docx?/i.test(t);
   if (!d.id || !/^[A-Za-z][\w-]{0,80}$/.test(d.id)) d.id = 'musaed-dialog';
-  return { open: true, sent, buttons: btn, err, hasFile, resumeChosen, id: d.id, heading: clean(d.querySelector('h2,h3')?.innerText || '') };
+  return { open: true, sent, buttons: btn, err, hasFile, resumeChosen, files: (hasFile ? t : '').slice(0, 1500), id: d.id, heading: clean(d.querySelector('h2,h3')?.innerText || '') };
 },
   "readPosts": function readPosts() {
   const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
@@ -111,6 +111,22 @@ const FNS = Object.freeze({
   "connectButtons": function connectButtons() {
   return [...document.querySelectorAll('main button, main a')].filter(b => /(توجيه الدعوة لـ|Invite .* to connect)/i.test(b.getAttribute('aria-label') || '')).length;
 },
+  "markPerson": function markPerson(want, skip, blocked) {
+  const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim(); document.querySelectorAll('[data-musaed-btn]').forEach(e => e.removeAttribute('data-musaed-btn'));
+  const W = new RegExp(want, 'i'), S = new RegExp(skip, 'i'); const bl = (blocked || []).map(x => clean(x).toLowerCase()).filter(x => x.length > 2);
+  for (const b of document.querySelectorAll('main button, main a')) {
+    const l = clean(b.getAttribute('aria-label')); if (!/(توجيه الدعوة لـ|Invite .* to connect)/i.test(l) || b.hasAttribute('data-musaed-seen')) continue; b.setAttribute('data-musaed-seen', '1');
+    const card = b.closest('li, [role=listitem]'); const name = l.replace(/^(توجيه الدعوة لـ|Invite)\s*/i, '').replace(/\s*(للتواصل|to connect)$/i, '').trim(); const t = clean((card || b.parentElement.parentElement || b).innerText).replace(name, ' ');
+    if (!W.test(t) || S.test(t) || bl.some(x => t.toLowerCase().includes(x))) continue; b.setAttribute('data-musaed-btn', '1'); return { sel: '[data-musaed-btn="1"]', name, about: t.slice(0, 140) };
+  }
+  return null;
+},
+  "inviteLimit": function inviteLimit() { return /(weekly invitation limit|reached the .{0,20}limit|الحد الأسبوعي|بلغت الحد|وصلت إلى الحد)/i.test(document.querySelector('dialog[open], [role=dialog]')?.innerText || ''); },
+  "readNewContacts": function readNewContacts(want) {
+  const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim(); const W = new RegExp(want, 'i');
+  return [...document.querySelectorAll('main a[href*="/messaging/compose"]')].slice(0, 40).map(a => { let c = a; for (let i = 0; i < 10 && c.parentElement && !c.querySelector('a[href*="/in/"]'); i++) c = c.parentElement; const p = c.querySelector('a[href*="/in/"]'); const name = clean((a.getAttribute('aria-label') || '').replace(/^(إرسال رسالة إلى|Message|Send a message to)\s*/i, '').replace(/^.*?إلى\s*/, '')); return { href: a.href, id: p ? new URL(p.href).pathname : '', name, text: clean(c.innerText).replace(name, ' ').slice(0, 200) }; }).filter(x => x.id && W.test(x.text));
+},
+  "threadHasMessages": function threadHasMessages() { return document.querySelectorAll('.msg-s-event-listitem__body, .msg-s-message-list__event p').length > 0; },
   "readInbox": function readInbox() {
   const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
   return [...document.querySelectorAll('li.msg-conversation-listitem, li[class*="msg-conversation-listitem"]')].map(li => {
@@ -280,6 +296,52 @@ const FNS = Object.freeze({
   if (!c) return 'noconfirm';
   c.click(); await sleep(4000);
   return document.body.innerText.includes('تم التقديم بنجاح') ? 'ok' : 'unknown';
+},
+  "readEntries": function readEntries(kind) {
+  const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+  const out = {}; const rx = new RegExp('/details/' + kind + '/edit/forms/(\\d+)');
+  for (const a of document.querySelectorAll('main a[href*="/edit/forms/"]')) {
+    const id = (a.getAttribute('href').match(rx) || [])[1]; if (!id) continue;
+    let box = a; for (let i = 0; i < 10 && box.parentElement; i++) { const up = box.parentElement; const other = [...up.querySelectorAll('a[href*="/edit/forms/"]')].some(x => { const m = x.getAttribute('href').match(rx); return m && m[1] !== id; }); if (other || up.tagName === 'MAIN' || /\/edit\/forms\/new/.test([...up.querySelectorAll('a')].map(x => x.getAttribute('href') || '').join(' '))) break; box = up; }
+    const t = clean(box.innerText).slice(0, 2500); if (!out[id] || t.length > out[id].length) out[id] = t;
+  }
+  return Object.entries(out).map(([id, text]) => ({ id, text }));
+},
+  "markFormInput": function markFormInput(n) {
+  const d = document.querySelector('dialog[open], [role=dialog]'); if (!d) return '';
+  document.querySelectorAll('[data-musaed-in]').forEach(e => e.removeAttribute('data-musaed-in'));
+  const e = [...d.querySelectorAll('input[type=text], input:not([type])')].filter(x => x.offsetParent || x.getClientRects().length)[n]; if (!e) return '';
+  e.setAttribute('data-musaed-in', '1'); return '[data-musaed-in="1"]';
+},
+  "formValues": function formValues() {
+  const d = document.querySelector('dialog[open], [role=dialog]'); if (!d) return null; const e = d.querySelector('[contenteditable=true]');
+  return { inputs: [...d.querySelectorAll('input[type=text], input:not([type])')].map(x => x.value), text: e ? e.innerText.trim() : '', hasText: !!e };
+},
+  "setFormDate": function setFormDate(which, month, year) {
+  const d = document.querySelector('dialog[open], [role=dialog]'); if (!d) return false; const S = [...d.querySelectorAll('select')];
+  const vals = (s) => [...s.options].map(o => o.value).filter(Boolean); const set = (s, v) => { if (!s || !vals(s).includes(String(v))) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, String(v)); s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return true; };
+  const months = S.filter(s => vals(s).length === 12 && vals(s).every(v => /^\d{1,2}$/.test(v))); const years = S.filter(s => vals(s).length && vals(s).every(v => /^(19|20)\d{2}$/.test(v)));
+  if (month) set(months[which], month); return set(years[which], year);
+},
+  "setFormOption": function setFormOption(re) {
+  const d = document.querySelector('dialog[open], [role=dialog]'); if (!d) return false; const rx = new RegExp(re, 'i');
+  for (const s of d.querySelectorAll('select')) { const o = [...s.options].find(x => rx.test(x.value)); if (!o) continue; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return true; }
+  return false;
+},
+  "markCurrentBox": function markCurrentBox(on) {
+  const d = document.querySelector('dialog[open], [role=dialog]'); if (!d) return ''; const near = (e) => { let c = e; for (let i = 0; i < 4 && c; i++) { const t = (c.getAttribute?.('aria-label') || '') + ' ' + (c.innerText || ''); if (t.trim()) return t; c = c.parentElement; } return ''; };
+  const e = [...d.querySelectorAll('input[type=checkbox]')].find(x => /(currently work|current(ly)? .{0,12}(role|position)|أعمل هنا|أعمل حالي)/i.test(near(x)) && !/(End current|إنهاء)/i.test(near(x))); if (!e) return 'none'; if (e.checked === !!on) return 'ok';
+  document.querySelectorAll('[data-musaed-cb]').forEach(x => x.removeAttribute('data-musaed-cb')); const t = e.offsetParent && e.getBoundingClientRect().width > 4 ? e : (e.labels?.[0] || e.parentElement); t.setAttribute('data-musaed-cb', '1'); return '[data-musaed-cb="1"]';
+},
+  "markSameOption": function markSameOption(text) {
+  document.querySelectorAll('[data-musaed-opt]').forEach(e => e.removeAttribute('data-musaed-opt')); const n = (s) => String(s || '').toLowerCase().replace(/[\u200e\u200f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); const w = n(text);
+  const o = [...document.querySelectorAll('[role=option]')].filter(x => x.offsetParent).find(x => { const l = n(String(x.innerText).split('\n')[0]); return l === w; });
+  if (!o) return ''; o.setAttribute('data-musaed-opt', '1'); return '[data-musaed-opt="1"]';
+},
+  "formError": function formError() { const d = document.querySelector('dialog[open], [role=dialog]'); return d ? [...d.querySelectorAll('[role=alert], [id*="error" i], [class*="error" i]')].map(e => (e.innerText || '').trim()).filter(Boolean).join(' ').slice(0, 160) : ''; },
+  "profileExtra": function profileExtra() {
+  const t = (document.querySelector('main')?.innerText || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g, ' ').slice(0, 4000);
+  const m = t.match(/(\d[\d,.]*)\s*\+?\s*(?:connections|من الزملاء|زميل|زملاء)/i) || t.match(/\+\s*(\d[\d,.]*)\s*(?:من الزملاء)/); return { connections: m ? Number(m[1].replace(/[^\d]/g, '')) : null };
 },
   "readEditField": function readEditField(label) {
   const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
