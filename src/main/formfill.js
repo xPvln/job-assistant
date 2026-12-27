@@ -76,6 +76,15 @@ async function fill(d, answers) {
   return done;
 }
 
+// An answer the user already gave in the app to the same question.
+const qkey = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 160);
+function saved(qa, f, isOpt) {
+  const k = qkey(f.label); const x = k.length > 3 && qa && Object.prototype.hasOwnProperty.call(qa, k) ? qa[k] : null; if (!x || !x.a) return null;
+  if (!isOpt) return f.kind === 'number' ? ((x.a.match(/\d+/) || [])[0] ?? null) : x.a;
+  const n = (s) => qkey(s); const yes = /^(نعم|yes)$/i.test(x.a.trim()), no = /^(لا|no)$/i.test(x.a.trim());
+  return f.options.find(o => n(o) === n(x.a)) || (yes ? f.options.find(o => /^(yes|نعم)$/i.test(o.trim())) : no ? f.options.find(o => /^(no|لا)$/i.test(o.trim())) : null) || f.options.find(o => n(x.a).length > 1 && n(o).includes(n(x.a))) || null;
+}
+
 // Decide answers for the fields that are empty. Returns { answers, missing[] }.
 async function resolve(fields, profile, aiKeys, job, coverNote) {
   const answers = []; const missing = [];
@@ -85,17 +94,17 @@ async function resolve(fields, profile, aiKeys, job, coverNote) {
     const isOpt = f.kind === 'radio' || f.kind === 'select';
     let v = null;
     if (f.kind === 'checkbox') { if (/(agree|consent|terms|privacy|acknowledge|confirm|اوافق|أوافق|الشروط|الخصوصية|أقر)/i.test(f.label) || /^(english|arabic)\b|العربي|الإنجليزي|الانجليزي/i.test(f.label)) v = 'on'; else continue; }
-    else v = A.answer(f.label, isOpt ? f.options : [], f.kind, profile);
+    else v = saved(profile.qa, f, isOpt) ?? A.answer(f.label, isOpt ? f.options : [], f.kind, profile);
     if (v == null && f.kind === 'textarea' && /(cover|message|رساله|رسالة|why|لماذا|about you)/i.test(f.label)) v = coverNote || null;
     if (v == null && ai.enabled(aiKeys)) v = await ai.answerQuestion(aiKeys, profile, f.label, isOpt ? f.options : [], f.kind === 'number' ? 'number' : 'text');
     if (v == null && !f.required) continue;
-    if (v == null) { missing.push(f.label || 'سؤال'); continue; }
+    if (v == null) { missing.push(f.label || 'سؤال'); if (profile.onAsk) profile.onAsk({ q: f.label, options: isOpt ? f.options.slice(0, 12) : [] }); continue; }
     if (f.kind === 'radio') { const i = f.options.indexOf(v); if (i < 0) { missing.push(f.label); continue; } answers.push({ key: f.key, optKey: f.optKeys[i] }); }
     else answers.push({ key: f.key, value: v });
   }
   return { answers, missing };
 }
 
-module.exports = { scan, fill, resolve };
+module.exports = { scan, fill, resolve, qkey };
 
 module.exports.PAGE = { scanInPage, setSelect, fieldState };

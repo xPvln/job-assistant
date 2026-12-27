@@ -9,31 +9,31 @@ const str = (v, max = 400) => String(v == null ? '' : v).replace(/[\u0000-\u0008
 const arr = (v, max = 40) => (Array.isArray(v) ? v : []).slice(0, max);
 
 const LABELS = {
-  en: { summary: 'Professional Summary', experience: 'Experience', education: 'Education', skills: 'Skills', certs: 'Certifications', languages: 'Languages', present: 'Present' },
+  en: { summary: 'Professional Summary', experience: 'Experience', education: 'Education', skills: 'Skills', certs: 'Courses & Certifications', languages: 'Languages', present: 'Present' },
   ar: { summary: 'نبذة مهنية', experience: 'الخبرات العملية', education: 'التعليم', skills: 'المهارات', certs: 'الشهادات والدورات', languages: 'اللغات', present: 'حتى الآن' }
 };
 
 const CSS = `
-@page { size: A4; margin: 0; }
+@page { size: A4; margin: 12mm 14mm; }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: #fff; color: #111; }
-body { font-family: Arial, "Helvetica Neue", Helvetica, "Segoe UI", Tahoma, "Noto Sans", "Noto Naskh Arabic", sans-serif; font-size: 10.5pt; line-height: 1.38; }
-h1 { font-size: 20pt; margin: 0 0 2pt; letter-spacing: .2pt; }
-.title { font-size: 12pt; color: #333; margin: 0 0 4pt; }
-.contact { font-size: 9.5pt; color: #333; margin: 0 0 8pt; }
+html, body { margin: 0; padding: 0; background: #fff; color: #1b1b1b; }
+body { font-family: Calibri, Carlito, Arial, "Helvetica Neue", Helvetica, "Segoe UI", "Noto Sans", "Noto Naskh Arabic", sans-serif; font-size: 10.8pt; line-height: 1.36; overflow-wrap: anywhere; }
+h1 { font-size: 21pt; margin: 0 0 1pt; text-align: center; letter-spacing: .3pt; line-height: 1.15; }
+.title { font-size: 11.5pt; font-weight: 600; margin: 0 0 2pt; text-align: center; }
+.contact { font-size: 10pt; color: #333; margin: 0 0 6pt; text-align: center; }
 .contact span, .meta { unicode-bidi: isolate; }
-.contact span + span::before { content: " | "; color: #888; }
-h2 { font-size: 11.5pt; text-transform: uppercase; letter-spacing: .6pt; border-bottom: 1px solid #444; margin: 10pt 0 4pt; padding-bottom: 1.5pt; }
-[dir="rtl"] h2 { text-transform: none; letter-spacing: 0; }
-p { margin: 0 0 4pt; }
-.item { margin: 0 0 6pt; page-break-inside: avoid; }
-.row { display: flex; justify-content: space-between; gap: 8pt; }
+.contact span + span::before { content: "  |  "; color: #777; white-space: pre; }
+h2 { font-size: 12pt; border-bottom: 1px solid #333; margin: 9pt 0 4pt; padding-bottom: 1.5pt; break-after: avoid; }
+p { margin: 0 0 3pt; text-align: justify; }
+.item { margin: 0 0 6pt; break-inside: avoid; }
+.row { display: flex; justify-content: space-between; gap: 10pt; }
 .role { font-weight: bold; }
-.meta { color: #444; white-space: nowrap; }
+.meta { color: #333; white-space: nowrap; }
 .sub { color: #333; font-style: italic; }
 [dir="rtl"] .sub { font-style: normal; }
-ul { margin: 2pt 0 0; padding-inline-start: 14pt; }
-li { margin: 0 0 1.5pt; }
+ul { margin: 2pt 0 0; padding-inline-start: 15pt; }
+ul.two { columns: 2; column-gap: 20pt; }
+li { margin: 0 0 1.5pt; break-inside: avoid; }
 .inline { margin: 0; }
 `;
 
@@ -63,8 +63,8 @@ function buildHtml(cv = {}) {
       (str(e.school) ? `<div class="sub">${esc(str(e.school, 200))}</div>` : '') + '</div>';
   }).join('\n');
 
-  const list = (v, sep) => { const xs = arr(v, 60).map(x => str(x, 150)).filter(Boolean); return xs.length ? `<p class="inline">${esc(xs.join(sep))}</p>` : ''; };
-  const sep = lang === 'ar' ? '، ' : ', ';
+  const bl = (v, two) => { const xs = arr(v, 60).map(x => str(x, 150)).filter(Boolean); return xs.length ? `<ul${two ? ' class="two"' : ''}>${xs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''; };
+  const skills = bl(cv.skills, arr(cv.skills, 60).length > 5);
   const certs = arr(cv.certs, 30).map(x => str(x, 200)).filter(Boolean);
 
   return `<!DOCTYPE html>
@@ -79,7 +79,7 @@ function buildHtml(cv = {}) {
 <h1>${esc(str(cv.name, 120))}</h1>
 ${str(cv.title) ? `<div class="title">${esc(str(cv.title, 200))}</div>` : ''}
 ${contact ? `<div class="contact">${contact}</div>` : ''}
-${section(L.summary, str(cv.summary, 2000) ? `<p>${esc(str(cv.summary, 2000))}</p>` : '')}${section(L.experience, exp)}${section(L.education, edu)}${section(L.skills, list(cv.skills, sep))}${section(L.certs, certs.length ? `<ul>${certs.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : '')}${section(L.languages, list(cv.languages, sep))}</body>
+${section(L.summary, str(cv.summary, 2000) ? `<p>${esc(str(cv.summary, 2000))}</p>` : '')}${section(L.experience, exp)}${section(L.education, edu)}${section(L.skills, skills)}${section(L.certs, certs.length ? `<ul>${certs.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : '')}${section(L.languages, bl(cv.languages))}</body>
 </html>`;
 }
 
@@ -106,10 +106,9 @@ async function renderPdf(cv, outPath) {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-navigate', e => e.preventDefault());
     await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(buildHtml(cv)));
-    const pdf = await wc.printToPDF({
-      pageSize: 'A4', printBackground: true, preferCSSPageSize: false,
-      margins: { marginType: 'custom', top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }
-    });
+    // A few lines on a second page look unfinished: print a little smaller when that makes one full page.
+    const print = (scale) => wc.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true, scale }); const pages = async (b) => (await require('pdf-lib').PDFDocument.load(b, { updateMetadata: false })).getPageCount();
+    let pdf = await print(1); if (await pages(pdf) > 1) for (const k of [0.95, 0.9]) { const q = await print(k); if (await pages(q) === 1) { pdf = q; break; } }
     await fs.promises.writeFile(outPath, pdf, { mode: 0o600 });
     return outPath;
   } finally {
@@ -125,7 +124,9 @@ const HEADINGS = {
   education: /^(education|academic background|qualifications|التعليم|المؤهلات|المؤهل العلمي|المؤهلات العلمية|التعليم والمؤهلات)$/i,
   skills: /^(skills|key skills|core skills|professional skills|technical skills|core competencies|المهارات|مهارات|المهارات التقنية|المهارات الشخصية)$/i,
   certs: /^(certifications|certificates|certifications (?:&|and) (?:memberships|training|courses)|courses (?:&|and) certifications|courses|training|licenses|الشهادات|الدورات|الدورات التدريبية|الشهادات والدورات|الرخص المهنية)$/i,
-  languages: /^(languages|اللغات|لغات)$/i
+  languages: /^(languages?|language skills|اللغات|لغات)$/i,
+  contact: /^(contact|contacts|contact (?:me|info|information|details)|personal (?:info|information|details)|التواصل|معلومات التواصل|بيانات التواصل|المعلومات الشخصية|البيانات الشخصية)$/i,
+  other: /^(references?|interests|hobbies|projects|key projects|volunteer(?:ing| work| experience)?|achievements|awards|publications|المشاريع|الاهتمامات|الهوايات|المراجع|المعرفون|التطوع|الأعمال التطوعية|الإنجازات)$/i
 };
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -142,7 +143,7 @@ function headingOf(line) {
 }
 
 const MON = '(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?|يناير|فبراير|مارس|أبريل|ابريل|مايو|يونيو|يوليو|أغسطس|اغسطس|سبتمبر|أكتوبر|اكتوبر|نوفمبر|ديسمبر|\\d{1,2}[/.])';
-const DATE_RANGE = new RegExp(`((?:${MON}\\s*)?\\d{4})\\s*(?:-|–|—|to|إلى|الى|حتى)\\s*((?:${MON}\\s*)?\\d{4}|present|current|now|الآن|حتى الآن|حالياً|حاليا)`, 'i');
+const DATE_RANGE = new RegExp(`((?:${MON}\\s*)?\\d{4})\\s*(?:-|–|—|\\bto\\b|إلى|الى|حتى|[\ue000-\uf8ff\ufffd]|\\s)\\s*((?:${MON}\\s*)?\\d{4}|present|current|now|الآن|حتى الآن|حالياً|حاليا)`, 'i');
 
 function fromText(text) {
   const lines = String(text || '').replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, '')).slice(0, 2000);
@@ -158,8 +159,9 @@ function fromText(text) {
   const all = String(text || '');
   const em = all.match(EMAIL); if (em) cv.email = em[0];
   const li = all.match(LINKEDIN); if (li) cv.linkedin = li[0];
-  const ph = head.join('\n').match(PHONE); if (ph) cv.phone = ph[0].trim();
-  const plainHead = head.filter(l => !EMAIL.test(l) && !LINKEDIN.test(l) && !PHONE.test(l));
+  const ph = [...head, ...(sections.contact || [])].join('\n').match(PHONE); if (ph) cv.phone = ph[0].trim();
+  const loc = head.join('\n').match(/^(?:location|address|city|الموقع|المدينة|العنوان)\s*[:：]\s*([^|\n]{3,60})/im); if (loc) cv.city = loc[1].trim();
+  const plainHead = head.filter(l => !/^(location|address|city|الموقع|المدينة|العنوان)\s*[:：]/i.test(l) && !EMAIL.test(l) && !LINKEDIN.test(l) && !PHONE.test(l));
   if (plainHead[0]) cv.name = plainHead[0].slice(0, 120);
   if (plainHead[1] && plainHead[1].length < 100) cv.title = plainHead[1];
 
@@ -195,12 +197,13 @@ function fromText(text) {
       if (isBullet && job) { job.bullets.push(bulletStrip(l)); continue; }
       const d = l.match(DATE_RANGE);
       if (job && d && !job.from && job.bullets.length === 0 && l.replace(DATE_RANGE, '').trim().length < 3) { job.from = d[1]; job.to = d[2]; continue; }
+      if (job && !d && job.bullets.length && /^[a-z(&,]/.test(l)) { job.bullets[job.bullets.length - 1] += ' ' + l; continue; }   // a wrapped line
       if (job && !d) {
         if (!job.company && !job.bullets.length) { job.company = l; continue; }
         // No date here or on the next line: still the same job (a wrapped line or a note).
         const newJob = DATE_RANGE.test(next) && !bulletRe.test(next) && next.replace(DATE_RANGE, '').trim().length < 60 && l.length < 90 && !/[.،,؛;]$/.test(l);
         if (job.from && !newJob) {
-          if (job.bullets.length) job.bullets[job.bullets.length - 1] += ' ' + l; else job.bullets.push(l);
+          if (job.bullets.length && !/[.;؛]$/.test(job.bullets[job.bullets.length - 1])) job.bullets[job.bullets.length - 1] += ' ' + l; else job.bullets.push(l);      // bullets can be drawn as shapes, without a mark in the text
           continue;
         }
       }
@@ -224,4 +227,4 @@ function fromText(text) {
   return cv;
 }
 
-module.exports = { buildHtml, renderPdf, fromText, esc };
+module.exports = { headingOf, DATE_RANGE, splitList, PHONE, buildHtml, renderPdf, fromText, esc };

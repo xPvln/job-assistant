@@ -29,28 +29,18 @@ function docxText(buf) {
 }
 
 async function pdfText(buf) {
-  const { getDocumentProxy } = await import('unpdf');
+  const { getDocumentProxy } = await import('unpdf'); const { rows, reading } = require('./cvlayout');
   const doc = await getDocumentProxy(new Uint8Array(buf), { isEvalSupported: false });
   let out = '';
   for (let i = 1; i <= Math.min(doc.numPages, 6); i++) {
-    const { items } = await (await doc.getPage(i)).getTextContent();
-    let y = null; let line = [];
-    const flush = () => {
-      if (!line.length) return;
-      const rtl = line.map(t => t.str).join('').match(/[\u0600-\u06ff]/g);
-      const all = line.map(t => t.str).join('').match(/[A-Za-z]/g);
-      const ar = rtl && rtl.length > (all ? all.length : 0);
-      line.sort((p, q) => ar ? q.transform[4] - p.transform[4] : p.transform[4] - q.transform[4]);
-      out += line.map((t, k) => { const pr = line[k - 1]; const gap = pr ? (ar ? pr.transform[4] - (t.transform[4] + t.width) : t.transform[4] - (pr.transform[4] + pr.width)) : 0; return (gap > 14 ? '  ' : gap > 1 ? ' ' : '') + t.str; }).join('') + '\n';
-      line = [];
-    };
-    for (const t of items) {
-      if (!t.str) continue;
-      t.str = t.str.normalize('NFKC');            // letter shapes → plain letters
-      if (y !== null && Math.abs(t.transform[5] - y) > 3) flush();
-      y = t.transform[5]; line.push(t);
+    const page = await doc.getPage(i); const { items } = await page.getTextContent();
+    const its = items.filter(t => t.str && t.str.trim()).map(t => ({ text: t.str.normalize('NFKC'), x: t.transform[4], x2: t.transform[4] + t.width, y: t.transform[5], size: Math.abs(t.transform[3]) || t.height || 10 }));
+    for (const r of reading(rows(its), page.getViewport({ scale: 1 }).width)) {
+      const line = r.segs.flatMap(s => s.items); const all = line.map(t => t.text).join('');
+      const ar = (all.match(/[\u0600-\u06ff]/g) || []).length > (all.match(/[A-Za-z]/g) || []).length;   // letter shapes → plain letters
+      line.sort((p, q) => (ar ? q.x - p.x : p.x - q.x));
+      out += line.map((t, k) => { const pr = line[k - 1]; const gap = pr ? (ar ? pr.x - t.x2 : t.x - pr.x2) : 0; return (gap > 14 ? '  ' : gap > Math.max(0.6, 0.1 * t.size) ? ' ' : '') + t.text; }).join('') + '\n';
     }
-    flush();
   }
   return out;
 }
@@ -58,4 +48,4 @@ async function pdfText(buf) {
 async function read(buf, ext) {
   try { const t = ext === '.pdf' ? await pdfText(buf) : ext === '.docx' ? docxText(buf) : ''; return t.normalize('NFKC').slice(0, 20000); } catch { return ''; }
 }
-module.exports = { read };
+module.exports = { read, zipEntry };

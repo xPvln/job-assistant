@@ -118,6 +118,7 @@ function handle(ch, fn) {
 }
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
+const cvsend = require('./cvsend'); const cvEnglish = require('./cvenglish'); const bank = require('./skillbank');
 const cleanCv = (c) => {
   c = obj(c);
   const S = (v, m) => str(v, m).trim();
@@ -125,11 +126,21 @@ const cleanCv = (c) => {
   return {
     lang: c.lang === 'ar' ? 'ar' : 'en', name: S(c.name, 120), title: S(c.title, 160), phone: S(c.phone, 40), email: S(c.email, 120), city: S(c.city, 80),
     linkedin: S(c.linkedin, 200), summary: S(c.summary, 1500),
-    experience: (Array.isArray(c.experience) ? c.experience : []).slice(0, 10).map(e => ({ role: S(e?.role, 120), company: S(e?.company, 120), place: S(e?.place, 80), from: S(e?.from, 30), to: S(e?.to, 30), bullets: list(e?.bullets, 8, 300) })),
+    experience: (Array.isArray(c.experience) ? c.experience : []).slice(0, 10).map(e => ({ role: S(e?.role, 120), company: S(e?.company, 120), place: S(e?.place, 80), from: S(e?.from, 30), to: S(e?.to, 30), bullets: list(e?.bullets, 10, 400) })),
     education: (Array.isArray(c.education) ? c.education : []).slice(0, 5).map(e => ({ degree: S(e?.degree, 160), school: S(e?.school, 160), year: S(e?.year, 30) })),
     skills: list(c.skills, 30, 60), certs: list(c.certs, 15, 160), languages: list(c.languages, 6, 60)
   };
 };
+
+const storyOf = (p) => { const m = Object.entries(p.gapNotes || {}).filter(([, d]) => d).map(([k, d]) => `${k}: ${d}`); return [p.interview?.a ? interview.toText(p.interview.a, p.interview.extra) : '', m.length ? 'More answers: ' + m.join('; ') : ''].filter(Boolean).join('\n').slice(0, 7000); };
+// Older versions replaced the user's CV with one made by the app and read some files
+// in the wrong order. Once after the update: mark such a CV, and read the file again.
+async function repairCv() {
+  const p = store.get().profile; if (p.cvCheck >= 7) return;
+  const made = !!(p.cvFile && p.cvData && p.cvName === `${String(p.cvData.name || '').replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'CV'} CV.pdf`); let read = null;
+  const file = cvsend.original(store.get()); if (file && !made) { const t = await cvText.read(fs.readFileSync(file), path.extname(file).toLowerCase()).catch(() => ''); if (t.trim().length > 80) read = cleanCv(cv.fromText(t)); }
+  store.update(s => { const q = s.profile; q.cvMade = q.cvMade || made; if (read) { q.cvRead = read; if (q.interview?.madeCv) q.cvData = null; } q.cvCheck = 7; });
+}
 
 function registerIpc() {
   handle('state:get', () => ({ ...store.publicView(), chromeStatus: bridge.status(), appVersion: app.getVersion(), update: updater.get(), running: engine.isRunning(), nextRun: scheduler.nextRun(store.get().schedule)?.toISOString() || null, platform: process.platform }));
@@ -174,7 +185,8 @@ function registerIpc() {
     const name = 'cv-' + crypto.randomBytes(6).toString('hex') + ext;
     fs.copyFileSync(src, path.join(store.cvDir(), name));
     store.update(s => {
-      if (s.profile.cvFile) try { fs.rmSync(path.join(store.cvDir(), s.profile.cvFile), { force: true }); } catch {}
+      for (const f of [s.profile.cvFile, s.profile.cvOrig?.file]) if (typeof f === 'string' && cvsend.FILE.test(f)) try { fs.rmSync(path.join(store.cvDir(), f), { force: true }); } catch {}
+      s.profile.cvOrig = null; s.profile.cvMade = false; s.profile.cvData = null; s.profile.gaps = {};
       s.profile.cvFile = name; s.profile.cvName = path.basename(src).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 120);
     });
     // Understand what is already written, so the interview starts from it.
@@ -188,10 +200,10 @@ function registerIpc() {
   const ivView = () => { const p = store.get().profile; const v = interview.view(p.interview || { a: {} }, p, p.cvRead); return { ...v, readCv: !!(p.cvRead && p.cvRead.experience.length), started: !!p.interview, ai: ai.enabled(store.get().ai.keys), asked: !!p.interview?.askedAi }; };
   const ivApply = (s) => {
     const p = s.profile; const a = p.interview.a; const o = interview.toProfile(a); const old = p.cvData;
-    Object.assign(p, o); p.story = interview.toText(a, p.interview.extra);
+    Object.assign(p, o); p.story = storyOf(p);
     if (!interview.view(p.interview, p, p.cvRead).done) return;
     p.interview.done = true;
-    if (!old || p.interview.madeCv) { p.cvData = cleanCv(interview.toCv(a, p, old || p.cvRead)); p.interview.madeCv = true; }
+    if (!old || p.interview.madeCv) { p.cvData = cleanCv(interview.toCv(a, p, p.cvRead)); p.interview.madeCv = true; }
   };
   handle('iv:get', () => ivView());
   handle('iv:answer', (id, value) => {
@@ -282,21 +294,16 @@ function registerIpc() {
     agri: ['Agricultural Engineering', 'Crop Production', 'Irrigation Management', 'Soil Science', 'Greenhouse Management', 'Plant Protection', 'Precision Agriculture', 'Farm Management', 'GIS', 'Water Management', 'Quality Control', 'Report Writing'],
     general: ['Project Management', 'Microsoft Excel', 'Team Leadership', 'Communication', 'Problem Solving', 'Time Management', 'Report Writing']
   };
+  const cvOf = (p) => (p.cvRead && (p.cvRead.experience || []).length ? p.cvRead : p.cvData || p.cvRead);
   function ruleSuggestions(p, cur) {
-    const t = p.titles.find(x => /[a-z]/i.test(x)) || p.titles[0] || 'Engineer';
-    const cvd = p.cvData || {};
-    const pool = [...(cvd.skills || [])];
-    const tl = p.titles.join(' ').toLowerCase();
-    if (/landscape|تنسيق|حدائق/.test(tl)) pool.push(...SKILL_BANK.landscape);
-    if (/agri|زراع|irrigation|ري/.test(tl)) pool.push(...SKILL_BANK.agri);
-    pool.push(...SKILL_BANK.general);
-    const have = new Set((cur.skills || []).map(x => x.toLowerCase()));
-    const skills = [...new Set(pool)].filter(x => !have.has(x.toLowerCase())).slice(0, Math.max(0, 15 - have.size));
-    const top = [...(cvd.skills || []), ...pool].slice(0, 3).join(' | ');
-    const city = { 'الرياض': 'Riyadh', 'جدة': 'Jeddah', 'الدمام': 'Dammam' }[p.cities[0]] || p.cities[0] || 'Saudi Arabia';
-    const headline = `${t} | ${top} | ${city}`.slice(0, 220);
-    const about = cvd.summary || p.about || cur.about || '';
-    return { headline, about, skills };
+    const cvd = cvOf(p) || {};
+    const pool = [...(cvd.skills || []), ...(p.facts?.skills || [])].filter(x => x && !cvEnglish.hasArabic(x) && x.length < 50);
+    const have = new Set((cur.skills || []).map(x => x.toLowerCase())); const fresh = (l) => [...new Set(l)].filter(x => !have.has(x.toLowerCase()));
+    const skills = fresh(pool).slice(0, 12); const tl = p.titles.join(' ').toLowerCase(); const more = Object.keys(p.gaps || {});
+    if (/landscape|تنسيق|حدائق/.test(tl)) more.push(...SKILL_BANK.landscape); if (/agri|زراع|irrigation|ري/.test(tl)) more.push(...SKILL_BANK.agri);
+    const no = bank.find((p.facts?.cannot || []).join('\n')); const maybe = fresh([...more, ...SKILL_BANK.general]).filter(x => !skills.includes(x) && !bank.find(x).some(k => no.includes(k))).slice(0, 14);   // only offered: the user picks what is true
+    const { headline, about } = LP.plan(p, cvd, cur, cvEnglish.word(p.cities[0] || '') || 'Saudi Arabia');
+    return { headline, about, skills, maybe };
   }
   handle('liprof:read', () => engine.exclusive(async () => {
     if (!bridge.connected()) throw new Error('افتح كروم وتأكد إن الإضافة متصلة');
@@ -306,13 +313,17 @@ function registerIpc() {
       const cur = await LP.read(d);
       let sug = ruleSuggestions(st.profile, cur);
       if (ai.enabled(st.ai.keys)) {
-        const r = await ai.profileSuggestions(st.ai.keys, st.profile, JSON.stringify({ cv: st.profile.cvData, current: cur })).catch(() => null);
+        const r = await ai.profileSuggestions(st.ai.keys, st.profile, JSON.stringify({ cv: cvOf(st.profile), current: { headline: cur.headline, about: cur.about, skills: cur.skills } })).catch(() => null);
         if (r) {
           const have = new Set(cur.skills.map(x => x.toLowerCase()));
-          sug = { headline: str(r.headline, 220) || sug.headline, about: str(r.about, 2600) || sug.about, skills: (Array.isArray(r.skills) ? r.skills : []).map(x => str(x, 60)).filter(x => x && !have.has(x.toLowerCase())).slice(0, 12), tips: (Array.isArray(r.tips) ? r.tips : []).map(x => str(x, 200)).slice(0, 6) };
+          const T = require('./tailor'); const tr = T.truth(JSON.stringify(cvOf(st.profile) || {}) + '\n' + (cur.about || ''), { ...st.profile, story: (st.profile.story || '') + '\n' + st.profile.email }); const nums = (t) => (t.match(/\d+(?:[.,]\d+)*/g) || []).every(n => tr.nums.has(n));
+          const real = (t) => t && !T.AR.test(t) && nums(t) && !bank.find(t).some(k => !tr.known.has(k));          // nothing the user never said
+          const h1 = str(r.headline, 215).trim(), a1 = str(r.about, 2600).trim();
+          sug = { headline: real(h1) ? h1 : sug.headline, about: real(a1) && a1.length > 300 ? a1 : sug.about, skills: [...new Set([...(Array.isArray(r.skills) ? r.skills : []).map(x => str(x, 60)).filter(x => x && !have.has(x.toLowerCase()) && real(x)), ...sug.skills])].slice(0, 12), maybe: sug.maybe, tips: (Array.isArray(r.tips) ? r.tips : []).map(x => str(x, 200)).slice(0, 6) };
         }
       }
-      return { current: cur, audit: LP.audit(cur, st.profile), suggestions: sug };
+      const cvd = cvOf(st.profile); const miss = LP.missing(cur, cvd); const rep = LP.audit(cur, st.profile, cvd, miss);
+      return { current: cur, audit: rep.slice(), score: rep.score, missing: miss, suggestions: sug };
     } finally { await d.close(); }
   }));
   handle('liprof:savePhoto', (dataUrl, kind) => {
@@ -339,6 +350,8 @@ function registerIpc() {
       headline: str(plan.headline, 220).trim() || null,
       about: str(plan.about, 2600).trim() || null,
       skills: (Array.isArray(plan.skills) ? plan.skills : []).map(x => str(x, 80).trim()).filter(Boolean).slice(0, 12),
+      ...Object.fromEntries(Object.entries({ experience: ['role', 'company', 'place', 'from', 'to', 'text'], describe: ['id', 'role', 'company', 'text'], education: ['school', 'degree', 'field', 'year'], languages: ['name', 'level'], certifications: ['name', 'issuer'] })
+        .map(([k, f]) => [k, (Array.isArray(plan[k]) ? plan[k] : []).slice(0, 10).map(x => Object.fromEntries(f.map(q => [q, str(obj(x)[q], q === 'text' ? 1950 : 120).trim()]))).filter(x => k !== 'describe' || /^\d{1,20}$/.test(x.id))])),
       photo: plan.photo && st.liPhotos?.photo ? path.join(dir, st.liPhotos.photo) : null,
       banner: plan.banner && st.liPhotos?.banner ? path.join(dir, st.liPhotos.banner) : null
     };
@@ -357,7 +370,7 @@ function registerIpc() {
     o = obj(o);
     store.update(s => {
       const L = s.linkedin;
-      for (const k of ['accepted', 'easyApply', 'external', 'connect', 'inbox', 'autoReply']) if (k in o) L[k] = !!o[k];
+      for (const k of ['accepted', 'easyApply', 'external', 'connect', 'inbox', 'autoReply', 'greet']) if (k in o) L[k] = !!o[k];
       if (o.mode === 'safe' || o.mode === 'auto') L.mode = o.mode;
       if ('perRun' in o) L.perRun = num(o.perRun, 1, 30, 15);
       if ('applyDaily' in o) L.applyDaily = num(o.applyDaily, 1, 30, 15);
@@ -406,20 +419,74 @@ function registerIpc() {
     if (!ai.enabled(st.ai.keys)) throw new Error('تحسين السيرة يحتاج مفتاح ذكاء مجاني (الإعدادات ← الذكاء)');
     const r = await ai.improveCv(st.ai.keys, st.profile, cleanCv(c));
     if (!r) throw new Error('خدمة الذكاء ما ردت الحين، جرّب بعدين');
-    return cleanCv(r);
+    const was = cleanCv(c), now = cleanCv({ ...r, name: was.name, phone: was.phone, email: was.email, linkedin: was.linkedin, lang: 'en' });
+    if (['experience', 'education', 'certs', 'languages'].some(k => now[k].length < was[k].length) || was.experience.some((e, i) => e.from !== now.experience[i].from || e.to !== now.experience[i].to)) throw new Error('الذكاء غيّر معلومات أساسية، فما أخذت تعديله. جرّب مرة ثانية');
+    return now;
   });
   handle('cv:build', async (c) => {
-    const data = cleanCv(c);
+    // The CV is always in English. Arabic answers are translated; nothing half-Arabic is ever made.
+    let data = cleanCv({ ...cvEnglish.quick(cleanCv(c)), lang: 'en' }); const keys = store.get().ai.keys;
     if (!data.name) throw new Error('اكتب اسمك في السيرة');
+    if (cvEnglish.hasArabic(data) && ai.enabled(keys)) {
+      const t = await ai.cvToEnglish(keys, data).catch(() => null);
+      if (t && typeof t === 'object') {
+        const r = cleanCv({ ...t, phone: data.phone, email: data.email, linkedin: data.linkedin, lang: 'en' });
+        const whole = ['experience', 'education', 'skills', 'certs', 'languages'].every(k => r[k].length === data[k].length) && r.name && data.experience.every((e, i) => ['from', 'to'].every(k => (String(e[k]).match(/\d{4}/) || [''])[0] === (String(r.experience[i][k]).match(/\d{4}/) || [''])[0]));
+        if (whole) data = r;
+      }
+    }
+    if (cvEnglish.hasArabic(data)) throw new Error('السيرة لازم تكون بالإنجليزي كاملة. باقي بالعربي: ' + cvEnglish.where(data).join('، ') + '. اكتبها بالإنجليزي، أو ضيف مفتاح ذكاء مجاني وأترجمها لك');
+    const miss = [!data.phone && 'الجوال', !data.email && 'الإيميل', !(data.experience.length || data.education.length) && 'الخبرات أو التعليم'].filter(Boolean);
+    if (miss.length) throw new Error('ناقص في السيرة: ' + miss.join('، '));
     fs.mkdirSync(store.cvDir(), { recursive: true });
     const file = 'cv-' + crypto.randomBytes(6).toString('hex') + '.pdf';
     await cv.renderPdf(data, path.join(store.cvDir(), file));
     const nice = `${data.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'CV'} CV.pdf`;
     store.update(s => {
-      const old = s.profile.cvFile; s.profile.cvFile = file; s.profile.cvName = nice; s.profile.cvData = data;
-      if (old && old !== file) try { fs.rmSync(path.join(store.cvDir(), old), { force: true }); } catch { }
+      const p = s.profile; const old = p.cvFile;                       // the user's own file is never thrown away
+      if (old && !p.cvMade) p.cvOrig = { file: old, name: p.cvName, read: p.cvRead }; else if (old && old !== file && cvsend.FILE.test(old)) try { fs.rmSync(path.join(store.cvDir(), old), { force: true }); } catch { }
+      p.cvFile = file; p.cvName = nice; p.cvData = data; p.cvMade = true; p.nameEn = data.name; p.cvRead = data;
     });
     return { name: nice };
+  });
+  handle('cv:restore', () => {
+    const o = store.get().profile.cvOrig; if (!o || !cvsend.FILE.test(o.file || '') || !fs.existsSync(path.join(store.cvDir(), o.file))) throw new Error('ما لقيت ملفك الأصلي، ارفعه من جديد');
+    store.update(s => { const p = s.profile; const made = p.cvFile; p.cvFile = o.file; p.cvName = o.name; p.cvRead = o.read || p.cvRead; p.cvOrig = null; p.cvMade = false; if (made && made !== o.file && cvsend.FILE.test(made)) try { fs.rmSync(path.join(store.cvDir(), made), { force: true }); } catch { } });
+    return true;
+  });
+  handle('cv:mode', (m) => { store.update(s => { s.profile.cvMode = m === 'tailor' ? 'tailor' : 'original'; }); return true; });
+  // Shows exactly what one ad would get. Nothing is sent.
+  handle('cv:try', async (title, text) => {
+    const st = store.get(); if (!cvsend.original(st)) throw new Error('ارفع سيرتك أول'); const job = { id: 'try', title: str(title, 160).trim(), text: str(text, 8000) };
+    if (!job.title) throw new Error('اكتب مسمى الوظيفة');
+    const r = await cvsend.forJob(job, { ...st, profile: { ...st.profile, cvMode: 'tailor' } });
+    if (r.changed) { const err = await shell.openPath(r.path); if (err) throw new Error(err); }
+    return { changed: r.changed, changes: r.changes, why: r.why };
+  });
+  handle('job:cv', async (id) => {
+    const j = store.get().jobs[str(id, 200)]; if (!j || !cvsend.FILE.test(j.cvSent || '') || !fs.existsSync(path.join(store.cvDir(), j.cvSent))) throw new Error('ما لقيت الملف');
+    const err = await shell.openPath(path.join(store.cvDir(), j.cvSent)); if (err) throw new Error(err); return true;
+  });
+  // ---- things job ads ask about: answered once, used in forms and in the fitted CV
+  handle('gap:answer', (name, has, detail) => {
+    const b = bank.byName(str(name, 60)); if (!b) throw new Error('السؤال غير موجود'); detail = str(detail, 400).trim();
+    store.update(s => {
+      const p = s.profile; p.facts = p.facts || {}; const f = p.facts; if (p.gaps) delete p.gaps[b.en]; const cut = (l) => (l || []).filter(x => x !== b.en); f.skills = cut(f.skills); f.cannot = cut(f.cannot);
+      if (has) { f.skills = [...f.skills, b.en].slice(-60); p.gapNotes = { ...(p.gapNotes || {}), [b.en]: detail }; } else { f.cannot = [...f.cannot, b.en].slice(-60); if (p.gapNotes) delete p.gapNotes[b.en]; }
+      // kept inside the interview too, so later edits there do not lose it
+      if (p.interview && p.interview.a) { const a = p.interview.a; const l = (v) => String(v || '').split(/[\n,،;؛]+/).map(x => x.trim()).filter(x => x && x !== b.en); a.skills = [...l(a.skills), ...(has ? [b.en] : [])].join('، '); a.cannot = [...l(a.cannot), ...(has ? [] : [b.en])].join('، '); }
+p.story = storyOf(p);
+    });
+    return true;
+  });
+  handle('ask:answer', (k, value) => {
+    k = str(k, 160); value = str(value, 300).trim();
+    store.update(s => {
+      const p = s.profile; const x = (p.asks || []).find(y => y.k === k); if (!x) return; p.asks = p.asks.filter(y => y.k !== k); if (!value) return;
+      p.qa = { ...(p.qa || {}), [k]: { q: x.q, a: value } };
+      for (const j of Object.values(s.jobs)) if (j.status === 'needs_action' && String(j.reason || '').includes(x.q.slice(0, 60))) { j.status = 'retry'; j.reason = 'جاوبت على السؤال، بأقدّم عليها الجولة الجاية'; }
+    });
+    return true;
   });
   handle('cv:preview', async () => {
     const f = store.get().profile.cvFile; if (!f) throw new Error('ما فيه سيرة');
@@ -463,6 +530,8 @@ function registerIpc() {
       apppass: 'https://myaccount.google.com/apppasswords',
       twostep: 'https://myaccount.google.com/signinoptions/twosv',
       github: 'https://github.com/',
+      li_url: 'https://www.linkedin.com/public-profile/settings',
+      li_profile: 'https://www.linkedin.com/in/me/',
       gemini: 'https://aistudio.google.com/apikey',
       groq: 'https://console.groq.com/keys',
       openrouter: 'https://openrouter.ai/keys'
@@ -490,7 +559,7 @@ function registerIpc() {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark';
   // No network for the UI itself: any request from a page in the default session
   // (only the app window lives there) is blocked unless it is a local file.
@@ -508,6 +577,7 @@ app.whenReady().then(() => {
   ds.setDevicePermissionHandler(() => false);
   ds.on('will-download', (e) => e.preventDefault());
   registerIpc();
+  await Promise.race([repairCv().catch(() => {}), new Promise(r => setTimeout(r, 8000))]);
   createWindow();
   createTray();
   engine.onProgress((ev) => {

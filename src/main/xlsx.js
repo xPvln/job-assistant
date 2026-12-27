@@ -144,4 +144,4 @@ function jobsWorkbook(jobs, runs = [], replies = []) {
   ]);
 }
 
-module.exports = { build, jobsWorkbook, crc32 };
+module.exports = { zip, build, jobsWorkbook, crc32 };

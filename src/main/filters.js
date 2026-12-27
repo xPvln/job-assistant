@@ -95,7 +95,9 @@ function evaluate(job, profile) {
   const yrs = requiredYears(titleText);
   if (yrs !== null && profile.maxYears !== '' && yrs > Number(profile.maxYears))
     return { ok: false, reason: `يطلب ${yrs} سنوات خبرة` };
-  const sal = maxSalary(titleText);
+  // A site that gives the salary as its own field wins over guessing from the text
+  // (ad numbers and dates on the page look like salaries).
+  const sal = job.salaryMax !== undefined ? job.salaryMax : maxSalary(titleText);
   if (sal !== null && Number(profile.minSalary) > 0 && sal < Number(profile.minSalary))
     return { ok: false, reason: `الراتب ${sal} أقل من حدّك` };
   return { ok: true, cityUnknown: c === 'unknown' };

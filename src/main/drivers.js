@@ -64,7 +64,7 @@ function humanize(base) {
   return { ...base, click, type, scroll };
 }
 
-function electron(win) {
+function electron(win, cvName) {
   const PF = () => require('./pagefns').all();
   const wc = win.webContents;
   return humanize({
@@ -72,7 +72,11 @@ function electron(win) {
     load: (url, wait) => B.load(win, url, wait),
     run: (name, ...args) => { const f = PF()[name]; if (!f) throw new Error('unknown step ' + name); return B.run(win, f, ...args); },
     url: async () => wc.getURL(),
-    setFile: (sel, p) => B.setFileInput(win, sel, p),
+    setFile: async (sel, p) => {                                // the company sees the CV's real name, not the app's file name
+      if (!B.isAppCv(p)) return false; const ext = path.extname(p).toLowerCase();
+      const ok = await B.run(win, PF().setFileFromBytes, String(sel).slice(0, 200), fs.readFileSync(p).toString('base64'), String(cvName || ('CV' + ext)).replace(/[\\/:*?"<>|]/g, '_').slice(0, 120), MIME[ext] || 'application/octet-stream').catch(() => false);
+      return ok || B.setFileInput(win, sel, p);
+    },
     mouse: async (kind, x, y, dy) => {
       x = Math.round(x); y = Math.round(y);
       if (kind === 'move') wc.sendInputEvent({ type: 'mouseMove', x, y });

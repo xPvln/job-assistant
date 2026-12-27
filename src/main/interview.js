@@ -154,15 +154,20 @@ function toText(a, extra = []) {
   return L.join('\n').slice(0, 6000);
 }
 
-// Data for the built-in CV maker. Only what the user said, nothing added.
+// Data for the built-in CV maker, always aimed at an English CV. When the user has
+// a CV, it stays the base: every job, date, course and contact in it is kept.
 function toCv(a, p, old) {
-  return {
-    ...(old || {}), lang: (old && old.lang) || 'ar', name: p.fullName || (old && old.name) || '', title: (jobsOf(a)[0] || {}).role || (p.titles || [])[0] || '',
-    phone: p.phone || '', email: p.email || '', city: (p.cities || [])[0] || '', linkedin: p.linkedinUrl || '', summary: (old && old.summary) || p.about || '',
-    experience: jobsOf(a).map(j => ({ role: j.role, company: j.company, place: j.place, from: j.from, to: j.current ? '' : j.to, bullets: [...j.duties, ...j.projects, ...(j.team ? ['الإشراف على ' + j.team] : []), ...j.win].slice(0, 8) })),
-    education: a.degree ? [{ degree: a.degree + (a.major ? ' ' + a.major : ''), school: a.school || '', year: a.gradYear || '' }] : [],
-    skills: list(a.skills), certs: lines(a.certs), languages: (old && old.languages) || []
-  };
+  const E = require('./cvenglish'); const n = (v) => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const mine = { name: p.nameEn || p.fullName || '', title: (jobsOf(a)[0] || {}).role || (p.titles || [])[0] || '', phone: p.phone || '', email: p.email || '', city: (p.cities || [])[0] || '', linkedin: p.linkedinUrl || '', summary: p.about || '',
+    experience: jobsOf(a).map(j => ({ role: j.role, company: j.company, place: j.place, from: j.from, to: j.current ? 'Present' : j.to, bullets: [...j.duties, ...j.projects, ...j.win].slice(0, 8) })),
+    education: a.degree ? [{ degree: a.major && /bachelor|master|diploma|بكالوريوس|ماجستير|دبلوم/i.test(a.major) ? a.major : a.degree + (a.major ? ' ' + a.major : ''), school: a.school || '', year: a.gradYear || '' }] : [],
+    skills: list(a.skills), certs: lines(a.certs), languages: a.english ? [...(/سعود|saudi|مصر|يمن|سور|[أا]ردن|سودان|كويت|بحرين|[إا]مارات|عمان|قطر|لبنان|فلسطين|عراق|تونس|مغرب|جزائر|ليبي/i.test(p.nationality || a.nationality || '') ? ['Arabic: Native'] : []), 'English: ' + ({ 'ضعيف': 'Basic', 'متوسط': 'Intermediate', 'جيد جداً': 'Very Good', 'ممتاز': 'Fluent' }[a.english] || '')] : [] };
+  const o = old || {}; const cv = { lang: 'en' };
+  for (const k of ['name', 'title', 'phone', 'email', 'city', 'linkedin', 'summary']) cv[k] = o[k] || mine[k];
+  for (const k of ['experience', 'education', 'skills', 'certs', 'languages']) cv[k] = (o[k] && o[k].length ? o[k] : mine[k]) || [];
+  if (o.experience && o.experience.length) { const have = o.experience.map(e => n(e.company)); cv.experience = [...mine.experience.filter(e => e.company && !E.hasArabic(e) && !have.some(h => h && (h.includes(n(e.company)) || n(e.company).includes(h)))), ...o.experience]; }
+  if (o.skills && o.skills.length) { const have = new Set(o.skills.map(n)); cv.skills = [...o.skills, ...E.quick(mine.skills).filter(x => !E.hasArabic(x) && !have.has(n(x)))].slice(0, 30); }
+  return E.quick(cv);
 }
 
 module.exports = { script, view, check, toProfile, toText, toCv, jobsOf };

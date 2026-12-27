@@ -32,12 +32,16 @@ const DEFAULTS = {
     facts: null, story: '', // from the interview: answers for forms / text for the AI
     interview: null,       // { a: {questionId: answer}, extra: [], edit, done }
     cvRead: null,          // what the app understood from the uploaded CV
+    cvMode: 'original',    // 'original' = send the user's file untouched · 'tailor' = fit it to each job
+    cvMade: false,         // true when the current CV was made by the app's CV maker
+    cvOrig: null,          // { file, name } the user's own file, kept when the app makes another one
+    nameEn: '', gaps: {}, asks: [], qa: {}, noSkills: [], // things ads ask about / the user's answers
     cvData: null           // structured CV for the CV builder
   },
   mail: { user: '', pass: '' },  // Gmail address + App Password (encrypted with the file)
   schedule: { days: [0, 3], time: '08:00', autoStart: true },
   sources: { workable: true, jobsArab: true, mourjan: true, jadarat: true, linkedin: true, linkedinPosts: true, x: false, google: true },
-  linkedin: { mode: 'auto', accepted: false, easyApply: true, external: true, perRun: 15, applyDaily: 15, connect: true, connectPerRun: 8, connectDaily: 8, inbox: true, autoReply: false, pauseUntil: '', daily: null, seen: {} },
+  linkedin: { mode: 'auto', accepted: false, easyApply: true, external: true, perRun: 15, applyDaily: 15, connect: true, connectPerRun: 8, connectDaily: 8, inbox: true, autoReply: false, greet: false, greeted: {}, pauseUntil: '', daily: null, seen: {} },
   chrome: { token: '' },   // pairing code for the Chrome extension
   ai: { keys: { gemini: '', groq: '', openrouter: '' } },   // optional free keys (stored like the mail password)
   replies: [],          // replies from companies (Gmail + LinkedIn)
@@ -133,4 +137,4 @@ function wipeAll() {
   try { fs.rmSync(path.join(app.getPath('userData'), 'photos'), { recursive: true, force: true }); } catch {}   // LinkedIn photo / cover
 }
 
-module.exports = { get, update, save, flush, publicView, cvDir, wipeAll, canEncrypt, strongEncrypt };
+module.exports = { DEFAULTS, get, update, save, flush, publicView, cvDir, wipeAll, canEncrypt, strongEncrypt };

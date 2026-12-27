@@ -91,6 +91,23 @@ async function coverNote(keys, profile, job, lang = 'auto') {
   return chat(keys, sys, `${who(profile)}\nPhone: ${profile.phone}\nJob: ${job.title} at ${job.company || ''}\nAd: ${(job.text || '').slice(0, 3000)}\nLanguage: ${lang}`, { maxTokens: 400 });
 }
 
+// New wording for lines of the user's own CV, for one job. The caller checks every line.
+async function tailorCv(keys, profile, { job, items }) {
+  const sys = 'You are a senior CV editor. Adapt lines of an existing English CV to one job ad WITHOUT changing the layout. Rules: English only. Use only facts already in the CV or told by the candidate; ' +
+    'never add skills, tools, numbers, employers, titles, dates or results that are not there; keep every number. Keep the meaning of each line and most of its words; use the ad\'s own terms only when they mean the same thing. ' +
+    'Professional, concise, active voice, no first person, no buzzwords, same punctuation style and tense as the original. Each text must be close to the original length and never longer than its max characters. ' +
+    'Leave out lines that are already good. If a candidate answer adds a relevant true detail to a line, include it. Return {"changes":[{"id":"...","text":"..."}]}.';
+  const r = await chatJSON(keys, sys, `${who(profile)}\nJob: ${job.title} at ${job.company || ''}\nAd: ${(job.text || '').slice(0, 2500)}\nCV lines: ${JSON.stringify(items).slice(0, 6500)}`, { maxTokens: 3000 });
+  return Array.isArray(r?.changes) ? r.changes : null;
+}
+
+// Arabic answers → English CV wording. Same shape back, nothing added.
+async function cvToEnglish(keys, cv) {
+  const sys = 'Translate this CV data to professional English for a CV. Same JSON shape and same number of entries. Do not add or remove facts. Transliterate names of people and companies (use the official English name if well known). ' +
+    'Bullets: short, past tense for past jobs, start with an action verb. No Arabic letters anywhere.';
+  return chatJSON(keys, sys, JSON.stringify(cv).slice(0, 11000), { maxTokens: 3500 });
+}
+
 async function draftReply(keys, profile, incoming, context = '') {
   const sys = 'You draft a reply for the candidate to a recruiter/company message. Polite, short, helpful. If they propose an interview, accept and offer availability. ' +
     'Never state a salary number; say it is negotiable. No invented facts. Same language as the incoming message.';
@@ -98,14 +115,17 @@ async function draftReply(keys, profile, incoming, context = '') {
 }
 
 async function profileSuggestions(keys, profile, cvText) {
-  const sys = 'You are a LinkedIn profile coach for the Saudi job market. Based only on the candidate CV, return JSON: ' +
-    '{"headline": "...(max 220 chars)", "about": "...(150-250 words, first person)", "skills": ["..." up to 15], "tips": ["..." up to 6 short tips incl. photo/banner advice]}';
+  const sys = 'You are a senior LinkedIn profile writer for the Saudi job market. Use only facts from the candidate CV and answers; never invent numbers, employers, tools, certificates or results. English only, except tips. Return JSON: ' +
+    '{"headline": "target job title first, then 2-4 searchable strengths, then city, separated by |, max 210 chars", ' +
+    '"about": "180-260 words, first person, short paragraphs: who I am and years, what I do best with real examples from the CV, core skills line, what role I want and where, contact email", ' +
+    '"skills": ["up to 15 real skills recruiters search for, most relevant first"], ' +
+    '"tips": ["up to 6 short tips in simple Saudi Arabic about THIS profile: what is weak and exactly how to fix it"]}';
   return chatJSON(keys, sys, `${who(profile)}\nCV:\n${String(cvText || '').slice(0, 8000)}`, { maxTokens: 1200 });
 }
 
 async function improveCv(keys, profile, cv) {
   const sys = 'Improve this CV for ATS and recruiters without inventing anything. Keep the same facts; tighten wording; strong action verbs; ' +
-    'keep it to one page. Return the same JSON shape you received.';
+    'keep it to one page; English only. Never remove a job, date, number, course or contact detail. Return the same JSON shape you received.';
   return chatJSON(keys, sys, JSON.stringify({ target: profile.titles, cv }).slice(0, 10000), { maxTokens: 2500 });
 }
 
@@ -118,4 +138,4 @@ async function interviewQuestions(keys, profile) {
   return Array.isArray(r?.questions) ? r.questions.filter(q => typeof q === 'string' && q.trim().length > 5).map(q => q.trim().slice(0, 300)).slice(0, 5) : [];
 }
 
-module.exports = { interviewQuestions, PROVIDERS, ORDER, enabled, available, chat, chatJSON, test, answerQuestion, coverNote, draftReply, profileSuggestions, improveCv, lastError: () => lastError };
+module.exports = { tailorCv, cvToEnglish, interviewQuestions, PROVIDERS, ORDER, enabled, available, chat, chatJSON, test, answerQuestion, coverNote, draftReply, profileSuggestions, improveCv, lastError: () => lastError };

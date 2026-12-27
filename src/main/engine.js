@@ -9,7 +9,10 @@ const social = require('./sources/social');
 const inbox = require('./inbox');
 const mailer = require('./mailer');
 const ai = require('./ai');
+const cvsend = require('./cvsend');
+const letter = require('./letter');
 const B = require('./browser');
+const F = require('./formfill');
 const drivers = require('./drivers');
 const bridge = require('./bridge');
 const { evaluate, extractEmails, maybeAbroad } = require('./filters');
@@ -33,7 +36,16 @@ function guard(d) {
 }
 let notifyRef = null;
 
-function cvPath(st) { const f = st.profile.cvFile; return f && /^cv-[0-9a-f]{12}\.(pdf|docx?)$/.test(f) ? path.join(store.cvDir(), f) : ''; }
+const cvPath = cvsend.original;
+// One CV per application, made only when a form or an email really needs it.
+function cvPicker(st) { const made = new Map(); const f = async (job) => { if (!made.has(job.id)) made.set(job.id, await cvsend.forJob(job, st)); return made.get(job.id).path; }; f.of = (job) => made.get(job.id); return f; }
+const cvPatch = (c) => (c && c.changed ? { cvSent: path.basename(c.path), cvChanges: c.changes } : {});
+// A form question the app could not answer: the user answers it once in the app.
+const PRIVATE_Q = /(iban|password|كلمه المرور|كلمة المرور|passport|national id|\bid number|iqama|هوية|الهويه|اقامه|إقامة|جواز|salary|راتب|compensation|birth|الميلاد)/i;
+function noteAsk(a) {
+  const q = String(a.q || '').replace(/\s+/g, ' ').trim().slice(0, 200); if (q.length < 6 || PRIVATE_Q.test(q)) return; const k = F.qkey(q);
+  store.update(s => { const p = s.profile; p.asks = p.asks || []; const x = p.asks.find(y => y.k === k); if (x) x.n++; else if (!(p.qa || {})[k]) p.asks = [...p.asks, { k, q, options: (a.options || []).map(o => String(o).slice(0, 80)), n: 1 }].slice(-40); });
+}
 function today() { return new Date().toLocaleDateString('en-CA'); }
 function appliedToday(st) {
   return Object.values(st.jobs).filter(j => j.status === 'applied' && j.appliedAt && new Date(j.appliedAt).toLocaleDateString('en-CA') === today()).length;
@@ -47,16 +59,20 @@ function record(job, patch) {
 
 async function emailApply(job, to) {
   const st = store.get();
-  const subject = mailer.fill(st.profile.subjectTemplate, { title: job.title, name: st.profile.fullName });
+  if (!cvPath(st)) throw new Error('ما لقيت ملف سيرتك، ارفعه من الإعدادات');       // never an application without the CV
+  const note = letter.build(job, st.profile); const p = { ...st.profile, phone: letter.phoneOf(st.profile), fullName: note.lang === 'en' ? letter.enName(st.profile) : st.profile.fullName };
+  const subject = letter.askedSubject(job.text) || mailer.fill(p.subjectTemplate, { title: letter.titleOf(job, p) || (note.lang === 'en' ? 'Job application' : 'طلب توظيف'), name: p.fullName, phone: p.phone });
   let body = null;
-  if (ai.enabled(st.ai.keys) && job.text) body = await ai.coverNote(st.ai.keys, st.profile, job).catch(() => null);
-  const r = await mailer.sendApplication({ mail: st.mail, profile: st.profile, cvPath: cvPath(st), to, title: job.title, subject, body });
-  record(job, { status: 'applied', method: 'إيميل', email: to, subject, messageId: r.messageId, appliedAt: new Date().toISOString(), reason: 'أُرسلت السيرة بالإيميل' });
+  if (ai.enabled(st.ai.keys) && job.text) body = await ai.coverNote(st.ai.keys, p, job).catch(() => null);
+  if (!body && p.bodyTemplate === store.DEFAULTS.profile.bodyTemplate) body = note.body;       // the user's own text always wins
+  const cv = await cvsend.forJob(job, st);
+  const r = await mailer.sendApplication({ mail: st.mail, profile: p, cvPath: cv.path, to, title: letter.titleOf(job, p) || job.title, subject, body });
+  record(job, { ...cvPatch(cv), status: 'applied', method: 'إيميل', email: to, subject, messageId: r.messageId, appliedAt: new Date().toISOString(), reason: 'أُرسلت السيرة بالإيميل' });
 }
 
 function applyResult(job, r, summary) {
   const now = new Date().toISOString();
-  if (r.status === 'applied') { record(job, { status: 'applied', method: r.method || job.source, appliedAt: now, reason: r.reason || 'تم التقديم', extUrl: r.extUrl }); summary.applied++; }
+  if (r.status === 'applied') { record(job, { status: 'applied', method: r.method || job.source, appliedAt: now, reason: r.reason || 'تم التقديم', extUrl: r.extUrl, cvSent: r.cvSent, cvChanges: r.cvChanges }); summary.applied++; }
   else if (r.status === 'skipped') { record(job, { status: 'skipped', reason: r.reason }); summary.skipped++; }
   else if (r.status === 'needs_action') { record(job, { status: 'needs_action', action: r.action || 'open', reason: r.reason, extUrl: r.extUrl }); summary.needs++; }
   else if (r.status === 'dry') { record(job, { status: 'needs_action', action: 'open', reason: r.reason }); summary.needs++; }
@@ -77,8 +93,9 @@ async function runNow({ notify, reason = 'manual' } = {}) {
     const p = st.profile;
     if (!require('electron').net.isOnline()) { summary.offline = true; throw new Error('ما فيه اتصال بالإنترنت'); }
     const limit = Math.max(0, Number(p.dailyLimit || 25) - appliedToday(st));
-    const known = (id) => { const j = store.get().jobs[id]; return !!j && !(j.status === 'skipped' && j.reason === 'المسمى ما يطابق تخصصك'); };   // retry title-only skips when matching improves
-    const ctxBase = { profile: p, aiKeys: st.ai.keys, cvPath: cvPath(st), evaluate: (j) => evaluate(j, p) };
+    const known = (id) => { const j = store.get().jobs[id]; return !!j && j.status !== 'retry' && !(j.status === 'skipped' && j.reason === 'المسمى ما يطابق تخصصك'); };   // retry title-only skips when matching improves
+    cvsend.tidy(); const cvFor = cvPicker(st);
+    const ctxBase = { profile: { ...p, phone: letter.phoneOf(p), onAsk: noteAsk }, aiKeys: st.ai.keys, cvPath: cvPath(st), cvFor, evaluate: (j) => evaluate(j, p) };
 
     // LinkedIn session (only if the user turned it on and accepted the risk)
     // LinkedIn: "safe" mode never touches the account (public search + you press Apply).
@@ -134,7 +151,7 @@ async function runNow({ notify, reason = 'manual' } = {}) {
         if (!ev.ok) { record(job, { status: 'skipped', reason: ev.reason }); summary.skipped++; continue; }
         await B.sleep(800);
       }
-      summary.matched++;
+      summary.matched++; if (job.applyType !== 'linkedin') await cvsend.noteGaps(job).catch(() => {});
       const room = summary.applied < limit;
       const emails = job.emails?.length ? job.emails : extractEmails(job.text || '');
 
@@ -145,7 +162,7 @@ async function runNow({ notify, reason = 'manual' } = {}) {
           liCount++;
           const r = await LI.apply(liD, job, { ...ctxBase, note: null, external: L.external, easyApply: L.easyApply }).catch(e => ({ status: 'error', reason: e.message }));
           if (r.reason === 'LI_CHALLENGE') { liPause(); liLogged = false; record(job, { status: 'needs_action', action: 'li_assist', reason: 'جاهزة: افتح وقدّم بنفسك' }); summary.needs++; continue; }
-          applyResult(job, r, summary);
+          applyResult(job, { ...r, ...cvPatch(cvFor.of(job)) }, summary); await cvsend.noteGaps(job).catch(() => {});
           if (r.status === 'applied') { liDay.applied++; log(`قدّمت في LinkedIn: ${job.title}`); }
           // A person spends minutes on a real application, seconds on an ad they pass on.
           await B.sleep(r.status === 'applied' ? 60000 + Math.random() * 120000 : 12000 + Math.random() * 20000);
@@ -170,10 +187,10 @@ async function runNow({ notify, reason = 'manual' } = {}) {
       if (job.source === 'Workable' && room && job.url) {
         step(`أقدّم في موقع الشركة: ${job.title}`);
         extWin = extWin || B.makeWindow();
-        const xd = drivers.electron(extWin);
+        const xd = drivers.electron(extWin, p.cvName);
         await xd.load(job.url, 3500);
         const r = await ext.applyHere(xd, job, { ...ctxBase, note: null }).catch(e => ({ status: 'error', reason: e.message }));
-        applyResult(job, r, summary);
+        applyResult(job, { ...r, ...cvPatch(cvFor.of(job)) }, summary);
         await B.sleep(3000);
         continue;
       }
@@ -208,6 +225,12 @@ async function runNow({ notify, reason = 'manual' } = {}) {
         const done = await LI.connectRecruiters(liD, p, cLeft, log).catch(e => { if (e.message === 'LI_CHALLENGE') liPause(); return []; });
         summary.connects = done.length; liDay.connects += done.length;
         if (done.length) log('أرسلت دعوات لـ: ' + done.join('، '));
+      }
+      if (L.greet && !stopped()) {
+        step('أسلّم على الريكروترز اللي قبلوا دعوتك…');
+        const hi = await LI.greet(liD, p, 3, store.get().linkedin.greeted || {}, (c) => letter.hello(p, c), log).catch(e => { if (e.message === 'LI_CHALLENGE') { liPause(); liLogged = false; } return []; });
+        if (hi.length) store.update(s => { const g = s.linkedin.greeted = s.linkedin.greeted || {}; for (const c of hi) g[c.id] = today(); });
+        const said = hi.filter(c => c.sent); if (said.length) log('راسلت: ' + said.map(c => c.name).join('، '));
       }
       if (st.linkedin.inbox) {
         step('أشيك رسائل LinkedIn…');
