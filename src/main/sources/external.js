@@ -56,7 +56,7 @@ async function applyHere(d, job, ctx) {
     if (st.done) return { status: 'applied', method: 'موقع الشركة' };
     if (st.pw || st.account) return { status: 'needs_action', action: 'login', reason: 'موقع الشركة يطلب تسجيل دخول أو إنشاء حساب. افتحه وسجّل بنفسك، وقدّم من هناك' };
     if (!st.form) return { status: 'needs_action', action: 'open', reason: 'ما لقيت نموذج التقديم في موقع الشركة' };
-    if (st.file && ctx.cvPath) { const sel = await d.run('markFileInput'); if (sel) { await d.setFile(sel, ctx.cvPath); await B.sleep(2500); } }
+    if (st.file && !ctx.uploaded && ctx.cvPath) { const sel = await d.run('markFileInput'); if (sel) { ctx.uploaded = !!(await d.setFile(sel, ctx.cvFor ? await ctx.cvFor(job) : ctx.cvPath)); await B.sleep(2500); } }
     const { fields } = await F.scan(d, '');
     const { answers, missing } = await F.resolve(fields, ctx.profile, ctx.aiKeys, job, ctx.note);
     if (answers.length) { await F.fill(d, answers); await B.sleep(1200); }

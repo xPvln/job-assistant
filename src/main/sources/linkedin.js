@@ -130,7 +130,7 @@ function dialogState() {
   const hasFile = !!d.querySelector('input[type=file]');
   const resumeChosen = !!d.querySelector('input[type=radio]:checked') || /\.pdf|\.docx?/i.test(t);
   if (!d.id || !/^[A-Za-z][\w-]{0,80}$/.test(d.id)) d.id = 'musaed-dialog';
-  return { open: true, sent, buttons: btn, err, hasFile, resumeChosen, id: d.id, heading: clean(d.querySelector('h2,h3')?.innerText || '') };
+  return { open: true, sent, buttons: btn, err, hasFile, resumeChosen, files: (hasFile ? t : '').slice(0, 1500), id: d.id, heading: clean(d.querySelector('h2,h3')?.innerText || '') };
 }
 
 // ---- "mark" steps: find an element, tag it, return its selector. The driver
@@ -178,12 +178,16 @@ async function easyApply(d, job, ctx) {
   await tap(d, 'markApply'); await pause(2500, 4000);
   let st = await d.run('dialogState');
   if (!st.open) return { status: 'error', reason: 'ما فتحت نافذة التقديم السهل' };
-  let lastHeading = ''; let same = 0;
+  let lastHeading = ''; let same = 0; let sentCv = false;
   for (let step = 0; step < 12; step++) {
     st = await d.run('dialogState');
     if (!st.open) return { status: 'error', reason: 'انقفلت نافذة التقديم' };
     if (st.sent) { await tap(d, 'markDismiss'); return { status: 'applied', method: 'LinkedIn Easy Apply' }; }
-    if (st.hasFile && !st.resumeChosen && ctx.cvPath) await d.setFile(`#${st.id} input[type=file]`, ctx.cvPath);
+    // Always the CV chosen in the app: LinkedIn remembers older files and would pick one by itself.
+    if (st.hasFile && ctx.cvPath && !sentCv) {
+      const file = ctx.cvFor ? await ctx.cvFor(job) : ctx.cvPath; const own = String((ctx.profile || {}).cvName || '').trim();
+      if (file !== ctx.cvPath || !st.resumeChosen || !own || !st.files.includes(own)) { sentCv = !!(await d.setFile(`#${st.id} input[type=file]`, file)); if (sentCv) await pause(2500, 4000); } else sentCv = true;
+    }
     const { fields } = await F.scan(d, `#${st.id}`);
     const { answers, missing } = await F.resolve(fields, ctx.profile, ctx.aiKeys, job, ctx.note);
     if (ctx.trace) ctx.trace.push({ step: step + 1, heading: st.heading, fields: fields.map(f => f.label).slice(0, 12), answered: answers.length, missing });
@@ -268,22 +272,62 @@ function connectButtons() {
   return [...document.querySelectorAll('main button, main a')].filter(b => /(توجيه الدعوة لـ|Invite .* to connect)/i.test(b.getAttribute('aria-label') || '')).length;
 }
 
+// Who is worth adding: hiring people first, then managers of the user's own field.
+const HR_RE = '(talent|recruit|human resources|\\bhr\\b|\\bhrbp\\b|people (operations|partner)|hiring|staffing|headhunt|استقطاب|توظيف|موارد (ال)?بشرية)';
+const BOSS_RE = '(manager|director|head of|\\blead\\b|owner|founder|chief|\\bceo\\b|\\bcoo\\b|general manager|مدير|رئيس|مؤسس)';
+const SEEKER_RE = '(open to work|seeking|looking for (a |new |an )?(job|opportunit|role)|job seeker|fresh graduate|student|باحث(ة)? عن|أبحث عن (عمل|وظيفة|فرصة)|طالب)';
+// Marks the next person on the page that fits; people already looked at are skipped.
+function markPerson(want, skip, blocked) {
+  const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim(); document.querySelectorAll('[data-musaed-btn]').forEach(e => e.removeAttribute('data-musaed-btn'));
+  const W = new RegExp(want, 'i'), S = new RegExp(skip, 'i'); const bl = (blocked || []).map(x => clean(x).toLowerCase()).filter(x => x.length > 2);
+  for (const b of document.querySelectorAll('main button, main a')) {
+    const l = clean(b.getAttribute('aria-label')); if (!/(توجيه الدعوة لـ|Invite .* to connect)/i.test(l) || b.hasAttribute('data-musaed-seen')) continue; b.setAttribute('data-musaed-seen', '1');
+    const card = b.closest('li, [role=listitem]'); const name = l.replace(/^(توجيه الدعوة لـ|Invite)\s*/i, '').replace(/\s*(للتواصل|to connect)$/i, '').trim(); const t = clean((card || b.parentElement.parentElement || b).innerText).replace(name, ' ');
+    if (!W.test(t) || S.test(t) || bl.some(x => t.toLowerCase().includes(x))) continue; b.setAttribute('data-musaed-btn', '1'); return { sel: '[data-musaed-btn="1"]', name, about: t.slice(0, 140) };
+  }
+  return null;
+}
+function inviteLimit() { return /(weekly invitation limit|reached the .{0,20}limit|الحد الأسبوعي|بلغت الحد|وصلت إلى الحد)/i.test(document.querySelector('dialog[open], [role=dialog]')?.innerText || ''); }
+
+function peopleQueries(profile) {
+  const city = EN_CITY[(profile.cities || [])[0]] || 'Saudi Arabia'; const t = (profile.titles || []).filter(x => /[a-z]/i.test(x)); const field = [...new Set(t.map(x => x.replace(/\b(senior|junior|engineer|specialist|representative|officer|coordinator|assistant|supervisor|manager|technician|inspector|site)\b/gi, '').replace(/\s+/g, ' ').trim()).filter(x => x.length > 2))][0] || t[0] || '';
+  const q = [[`talent acquisition ${city}`, HR_RE], [`recruiter ${field} ${city}`.replace(/\s+/g, ' '), HR_RE], ...(field ? [[`${field} manager ${city}`, BOSS_RE]] : []), [`HR manager ${city}`, HR_RE], [`مسؤول توظيف ${(profile.cities || [])[0] || ''}`.trim(), HR_RE], [`recruitment specialist ${city}`, HR_RE]];
+  const day = Math.floor(Date.now() / 864e5) % q.length; return [...q.slice(day), ...q.slice(0, day)].slice(0, 4);       // different people every round
+}
+
 async function connectRecruiters(d, profile, limit, log) {
   const done = [];
-  const city = EN_CITY[(profile.cities || [])[0]] || 'Saudi Arabia';
-  const queries = [`talent acquisition ${city}`, `recruiter ${city}`, `HR ${city}`];
-  for (const q of queries) {
+  for (const [q, want] of peopleQueries(profile)) {
     if (done.length >= limit) break;
     try {
-      await d.load(`${BASE}/search/results/people/?keywords=${encodeURIComponent(q)}&network=%5B%22S%22%2C%22O%22%5D`, 4500);
-      const n = await d.run('connectButtons');
-      for (let i = 0; i < n && done.length < limit; i++) {
-        const m = await d.run('markConnect', 0); if (!m) break;
-        await d.click(m.sel); await pause(1500, 3000);
+      await d.load(`${BASE}/search/results/people/?keywords=${encodeURIComponent(q)}&network=%5B%22S%22%2C%22O%22%5D`, 4500); await d.scroll(rnd(300, 900)); await pause();
+      const most = done.length + Math.ceil(limit / 2);                                    // a mix, not one search only
+      for (let i = 0; i < 12 && done.length < Math.min(limit, most); i++) {
+        const m = await d.run('markPerson', want, SEEKER_RE, profile.blocked || []); if (!m) break;
+        await d.click(m.sel); await pause(1500, 3000); if (await d.run('inviteLimit')) { log('LinkedIn: وصلت حد الدعوات الأسبوعي، بأكمل الأسبوع الجاي'); return done; }
         await tap(d, 'markNoNote');
         done.push(m.name); await pause(20000, 60000);          // invitations far apart, like a person
       }
-    } catch (e) { log('LinkedIn ريكروترز: ' + e.message); }
+    } catch (e) { if (e.message === 'LI_CHALLENGE') throw e; log('LinkedIn ريكروترز: ' + e.message); }
+  }
+  return done;
+}
+
+// Recruiters who accepted lately get one short, polite hello. Only when the user turned it on.
+function readNewContacts(want) {
+  const clean = (s) => String(s || '').replace(/[\u200e\u200f\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim(); const W = new RegExp(want, 'i');
+  return [...document.querySelectorAll('main a[href*="/messaging/compose"]')].slice(0, 40).map(a => { let c = a; for (let i = 0; i < 10 && c.parentElement && !c.querySelector('a[href*="/in/"]'); i++) c = c.parentElement; const p = c.querySelector('a[href*="/in/"]'); const name = clean((a.getAttribute('aria-label') || '').replace(/^(إرسال رسالة إلى|Message|Send a message to)\s*/i, '').replace(/^.*?إلى\s*/, '')); return { href: a.href, id: p ? new URL(p.href).pathname : '', name, text: clean(c.innerText).replace(name, ' ').slice(0, 200) }; }).filter(x => x.id && W.test(x.text));
+}
+function threadHasMessages() { return document.querySelectorAll('.msg-s-event-listitem__body, .msg-s-message-list__event p').length > 0; }
+async function greet(d, profile, limit, greeted, text, log) {
+  const done = []; const list = []; await d.load(`${BASE}/mynetwork/invite-connect/connections/`, 5000);
+  for (const c of await d.run('readNewContacts', HR_RE)) if (!greeted[c.id] && !(profile.blocked || []).some(b => b.length > 2 && c.text.toLowerCase().includes(b.toLowerCase()))) list.push(c);
+  for (const c of list.slice(0, limit)) {
+    try {
+      if (!/^https:\/\/www\.linkedin\.com\/messaging\/compose\//.test(c.href)) continue; await d.load(c.href, 5000);
+      if (await d.run('threadHasMessages')) { done.push({ ...c, sent: false }); continue; }               // already talking: leave it to the user
+      const box = await d.run('markMsgBox'); if (!box) continue; await d.type(box, text(c)); await pause(1500, 3000); if (!(await tap(d, 'markSend'))) continue; done.push({ ...c, sent: true }); await pause(30000, 70000);
+    } catch (e) { if (e.message === 'LI_CHALLENGE') throw e; log('LinkedIn رسالة: ' + e.message); }
   }
   return done;
 }
@@ -331,6 +375,6 @@ async function sendMessage(d, threadUrl, text) {
   return true;
 }
 
-module.exports = { PART, BASE, makeWin, isLoggedIn, searchJobs, searchJobsChrome, apply, posts, connectRecruiters, inbox, sendMessage };
+module.exports = { PART, BASE, makeWin, isLoggedIn, searchJobs, searchJobsChrome, apply, posts, connectRecruiters, peopleQueries, greet, inbox, sendMessage };
 
-module.exports.PAGE = { readJobCards, scrollJobList, liCheck, scrollDown, readJobPage, dialogState, readPosts, connectButtons, readInbox, readThread, markApply, markDialogBtn, markDismiss, markDiscard, markConnect, markNoNote, markMsgBox, markSend };
+module.exports.PAGE = { readJobCards, scrollJobList, liCheck, scrollDown, readJobPage, dialogState, readPosts, connectButtons, markPerson, inviteLimit, readNewContacts, threadHasMessages, readInbox, readThread, markApply, markDialogBtn, markDismiss, markDiscard, markConnect, markNoNote, markMsgBox, markSend };

@@ -159,6 +159,8 @@ async function run(d, profile, { limit, isKnown, log, stopped = () => false, onR
       const info = await d.run('jdDetails').catch(() => null);
       if (!info || !info.text) { add({ job, status: 'error', reason: 'ما قدرت أقرأ التفاصيل' }); continue; }
       job.text = `${info.text} الراتب ${info.salaryText} ريال` + (info.years != null ? ` خبرة ${info.years} سنوات` : '');
+      const nums = (info.salaryText.replace(/,/g, '').match(/\d+/g) || []).map(Number).filter(n => n >= 1500);
+      job.salaryMax = nums.length ? Math.max(...nums) : null;
       const ev = evaluate(job, { ...profile, titles: [] });
       if (!ev.ok) { add({ job, status: 'skipped', reason: ev.reason }); continue; }
       const r = await d.run('jdApply').catch(e => 'error:' + e.message);
