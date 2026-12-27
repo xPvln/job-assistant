@@ -32,17 +32,18 @@ async function isLoggedIn(d) {
 
 // ---------- 1) job search (public guest endpoint, no cookies) ----------
 const decode = (s) => s.replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
-async function searchJobs(profile, log) {
+async function searchJobs(profile, log, stopped = () => false) {
   const out = [];
   const cities = (profile.cities.length ? profile.cities : ['الرياض']).slice(0, 3);
-  const titles = profile.titles.slice(0, 6);
+  const titles = profile.titles.slice(0, 10);
   for (const city of cities) {
     for (const q of titles) {
-      for (const start of [0, 25]) {
+      if (stopped()) break;
+      for (const start of [0, 25, 50]) {
         const url = `${BASE}/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(q)}&location=${encodeURIComponent((EN_CITY[city] || city) + ', Saudi Arabia')}&f_TPR=r604800&start=${start}`;
         try {
           const r = await net.fetch(url, { headers: { accept: 'text/html' } });
-          if (r.status === 429) { log('LinkedIn: البحث العام مزحوم، بدوّر من كروم'); return { limited: true, jobs: [] }; }
+          if (r.status === 429) { log('LinkedIn: البحث العام مزحوم، بدوّر من كروم'); return { limited: true, jobs: out }; }
           if (!r.ok) throw new Error('HTTP ' + r.status);
           const html = await r.text();
           const cards = html.split('data-entity-urn="urn:li:jobPosting:').slice(1);
@@ -83,21 +84,35 @@ function scrollJobList() {
   return true;
 }
 
-async function searchJobsChrome(d, profile, log) {
-  const out = [];
+// Reads every title the user wrote (Arabic too), page after page, until a page brings nothing new.
+const LI_PAGES = 4;
+async function searchJobsChrome(d, profile, log, { stopped = () => false, step = () => {} } = {}) {
+  const out = []; const ids = new Set();
   const cities = (profile.cities.length ? profile.cities : ['الرياض']).slice(0, 2);
   for (const city of cities) {
-    for (const q of profile.titles.filter(t => /[a-z]/i.test(t)).slice(0, 5)) {
+    for (const q of profile.titles.slice(0, 10)) {
+      for (let page = 0; page < LI_PAGES; page++) {
+      if (stopped()) return out;
+      let fresh = 0;
       try {
-        await d.load(`${BASE}/jobs/search/?keywords=${encodeURIComponent(q)}&location=${encodeURIComponent((EN_CITY[city] || city) + ', Saudi Arabia')}&f_TPR=r2592000`, 5000);
-        for (let i = 0; i < 2; i++) { await d.run('scrollJobList'); await pause(1500, 3000); }
-        const cards = await d.run('readJobCards');
-        for (const c of cards) out.push({ id: 'li:' + c.id, source: 'LinkedIn', title: c.title, company: c.company, city: c.loc.split(/[,(]/)[0].trim() || city, url: `${BASE}/jobs/view/${c.id}/`, text: `${c.title} ${c.company} ${c.loc}`, posted: '', emails: [], applyType: 'linkedin' });
+        step(`أبحث في LinkedIn: ${q} (صفحة ${page + 1})`);
+        await d.load(`${BASE}/jobs/search/?keywords=${encodeURIComponent(q)}&location=${encodeURIComponent((EN_CITY[city] || city) + ', Saudi Arabia')}&f_TPR=r2592000${page ? '&start=' + page * 25 : ''}`, 5000);
+        // The list fills in while scrolling and may drop cards that left the screen: read after every scroll.
+        const cards = new Map(); let still = 0;
+        for (let i = 0; i < 10 && still < 2; i++) {
+          const before = cards.size;
+          for (const c of (await d.run('readJobCards')) || []) if (c.title) cards.set(c.id, c);
+          still = cards.size === before ? still + 1 : 0;
+          await d.run('scrollJobList'); await pause(1500, 3000);
+        }
+        for (const c of cards.values()) if (!ids.has(c.id) && ids.add(c.id) && ++fresh) out.push({ id: 'li:' + c.id, source: 'LinkedIn', title: c.title, company: c.company, city: c.loc.split(/[,(]/)[0].trim() || city, url: `${BASE}/jobs/view/${c.id}/`, text: `${c.title} ${c.company} ${c.loc}`, posted: '', emails: [], applyType: 'linkedin' });
       } catch (e) { if (e.message === 'LI_CHALLENGE') throw e; log(`LinkedIn بحث: ${q} — ${e.message}`); }
-      await pause(4000, 9000);
+      await pause(6000, 14000);
+      if (!fresh) break;
+      }
     }
   }
-  const seen = new Set(); return out.filter(j => !seen.has(j.id) && seen.add(j.id));
+  return out;
 }
 
 // ---------- 2) apply to one job (Easy Apply, or the company site) ----------
@@ -210,6 +225,11 @@ async function easyApply(d, job, ctx) {
   return { status: 'needs_action', action: 'open', reason: 'التقديم طويل، كمّله بنفسك' };
 }
 
+// Opens an ad whose title is only close to the user's titles and brings back what it asks for. Never applies.
+async function read(d, job) {
+  await d.load(job.url, 3500); await pause(2000, 4000); await d.scroll(rnd(300, 900)); await pause(2500, 6000);
+  const i = await d.run('readJobPage'); return i ? { text: i.desc || '', closed: i.closed, applied: i.applied } : null;
+}
 async function apply(d, job, ctx) {
   await d.load(job.url, 3500);
   await pause(2000, 4000); await d.scroll(rnd(300, 900)); await pause(3000, 9000); await d.scroll(-rnd(300, 900)); await pause(1000, 2500);
@@ -243,26 +263,36 @@ function readPosts() {
     const t = clean(e.innerText);
     const a = e.querySelector('a[href*="/feed/update/"], a[href*="/posts/"]');
     return { text: t.slice(0, 3000), url: a ? a.href.split('?')[0] : '' };
-  }).filter(p => !seen.has(p.text.slice(0, 200)) && seen.add(p.text.slice(0, 200))).slice(0, 15);
+  }).filter(p => !seen.has(p.text.slice(0, 200)) && seen.add(p.text.slice(0, 200))).slice(0, 60);
 }
 function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
-async function posts(d, profile, log) {
+async function posts(d, profile, log, { stopped = () => false, step = () => {} } = {}) {
   const out = [];
-  const kw = [];
-  for (const t of profile.titles.slice(0, 4)) kw.push(/[a-z]/i.test(t) ? `hiring ${t}` : `مطلوب ${t}`);
+  const kw = []; const city = (profile.cities || [])[0] || '';
+  for (const t of profile.titles.slice(0, 8)) kw.push(/[a-z]/i.test(t) ? `hiring ${t}` : `مطلوب ${t}`);
+  for (const t of profile.titles.slice(0, 4)) kw.push(/[a-z]/i.test(t) ? `${t} ${EN_CITY[city] || 'Saudi'}` : `${t} ${city}`.trim());
+  const had = new Set();
   for (const q of kw) {
+    if (stopped()) break;
+    step(`أقرأ منشورات التوظيف: ${q}`);
     try {
       await d.load(`${BASE}/search/results/content/?keywords=${encodeURIComponent(q)}&sortBy=%22date_posted%22`, 4500);
-      await d.scroll(rnd(1200, 2600)); await pause(1500, 2500);
-      const items = await d.run('readPosts');
-      for (const p of items) {
+      const got = new Map(); let still = 0;
+      for (let i = 0; i < 8 && still < 2; i++) {
+        const before = got.size;
+        for (const p of (await d.run('readPosts')) || []) { const k = p.text.slice(0, 200); if (!got.has(k) || got.get(k).text.length < p.text.length) got.set(k, p); }
+        still = got.size === before ? still + 1 : 0;
+        await d.scroll(rnd(1200, 2600)); await pause(1800, 3500);
+      }
+      for (const p of got.values()) {
+        const key = p.text.slice(0, 200); if (had.has(key)) continue; had.add(key);
         const emails = extractEmails(p.text);
         const first = p.text.split(/[.!؟?\n•|]/).find(x => /(مطلوب|hiring|vacanc|وظيف|نبحث|looking for)/i.test(x)) || p.text.slice(0, 90);
         out.push({ id: 'lp:' + hash(p.text.slice(0, 400)), titleOnly: true, source: 'LinkedIn منشور', title: first.replace(/^(متابعة|Follow|\+ متابعة)\s*/, '').slice(0, 110), company: '', city: '', url: p.url || `${BASE}/search/results/content/?keywords=${encodeURIComponent(q)}`, text: p.text, posted: '', emails, applyType: emails.length ? 'email' : 'post' });
       }
-    } catch (e) { log('LinkedIn منشورات: ' + e.message); }
-    await pause(2000, 4000);
+    } catch (e) { if (e.message === 'LI_CHALLENGE') throw e; log('LinkedIn منشورات: ' + e.message); }
+    await pause(6000, 14000);
   }
   return out;
 }
@@ -361,7 +391,7 @@ async function inbox(d, log) {
       out.push({ ...c, thread: thread || c.snippet });
     }
     return out;
-  } catch (e) { log('LinkedIn رسائل: ' + e.message); return []; }
+  } catch (e) { if (e.message === 'LI_CHALLENGE') throw e; log('LinkedIn رسائل: ' + e.message); return []; }
 }
 
 async function sendMessage(d, threadUrl, text) {
@@ -375,6 +405,6 @@ async function sendMessage(d, threadUrl, text) {
   return true;
 }
 
-module.exports = { PART, BASE, makeWin, isLoggedIn, searchJobs, searchJobsChrome, apply, posts, connectRecruiters, peopleQueries, greet, inbox, sendMessage };
+module.exports = { PART, BASE, makeWin, isLoggedIn, searchJobs, searchJobsChrome, read, apply, posts, connectRecruiters, peopleQueries, greet, inbox, sendMessage };
 
 module.exports.PAGE = { readJobCards, scrollJobList, liCheck, scrollDown, readJobPage, dialogState, readPosts, connectButtons, markPerson, inviteLimit, readNewContacts, threadHasMessages, readInbox, readThread, markApply, markDialogBtn, markDismiss, markDiscard, markConnect, markNoNote, markMsgBox, markSend };

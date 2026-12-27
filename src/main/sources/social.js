@@ -30,7 +30,7 @@ async function x(profile, log) {
   try {
     if (!(await xLoggedIn(win))) { log('X: مو مسجّل دخول، تخطيت'); return { needsLogin: true, jobs: [] }; }
     const city = (profile.cities || [])[0] || 'الرياض';
-    for (const t of profile.titles.slice(0, 3)) {
+    for (const t of profile.titles.slice(0, 8)) {
       const q = /[a-z]/i.test(t) ? `"${t}" (hiring OR vacancy) (Riyadh OR KSA OR Saudi) -filter:replies` : `"مطلوب ${t}" ${city} -filter:replies`;
       await B.load(win, `https://x.com/search?q=${encodeURIComponent(q)}&f=live`, 5000);
       await B.run(win, () => window.scrollBy(0, 2000)); await B.sleep(2500);
@@ -57,23 +57,24 @@ function readGoogle() {
 }
 
 async function google(profile, log) {
-  const out = [];
+  const out = []; let off = false;
   const win = B.makeWindow();
   try {
     const city = (profile.cities || [])[0] || 'الرياض';
-    for (const t of profile.titles.slice(0, 3)) {
+    for (const t of profile.titles.slice(0, 8)) for (const start of [0, 10]) {
+      if (off) break;
       const q = `"${t}" ${city} (وظيفة OR مطلوب OR hiring) ("@gmail.com" OR "السيرة الذاتية" OR "CV")`;
-      await B.load(win, `https://www.google.com/search?q=${encodeURIComponent(q)}&tbs=qdr:w&hl=ar&num=10`, 3500);
+      await B.load(win, `https://www.google.com/search?q=${encodeURIComponent(q)}&tbs=qdr:m&hl=ar&num=10${start ? '&start=' + start : ''}`, 3500);
       const r = await B.run(win, readGoogle).catch(() => ({ blocked: true, items: [] }));
-      if (r.blocked) { log('قوقل طلب تحقق، تخطيته هالمرة'); break; }
+      if (r.blocked) { log('قوقل طلب تحقق، تخطيته هالمرة'); off = true; break; }
       for (const it of r.items) {
         const emails = extractEmails(it.text);
         out.push({ id: 'g:' + hash(it.url), source: 'قوقل', title: it.title.slice(0, 110), company: '', city: '', url: it.url, text: it.text, posted: '', emails, applyType: emails.length ? 'email' : 'link' });
       }
-      await B.sleep(4000);
+      await B.sleep(6000);
     }
   } catch (e) { log('قوقل: ' + e.message); } finally { win.destroy(); }
   return out;
 }
 
-module.exports = { XPART, x, google, xLoggedIn };
+module.exports = { XPART, x, google, xLoggedIn, readGoogle, hash };

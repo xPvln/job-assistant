@@ -27,7 +27,7 @@ async function getJSON(url) {
 // 1) Workable public job search (official public JSON used by jobs.workable.com).
 async function workable(profile, log) {
   const out = [];
-  const queries = profile.titles.filter(t => /[a-z]/i.test(t)).slice(0, 6);
+  const queries = profile.titles.filter(t => /[a-z]/i.test(t)).slice(0, 10);
   const cities = profile.cities.length ? profile.cities : ['الرياض'];
   for (const city of cities.slice(0, 3)) {
     const loc = (EN_CITY[city] || city) + ', Saudi Arabia';
@@ -105,7 +105,9 @@ async function mourjan(profile, log) {
     for (const city of cities.slice(0, 3)) {
       const slug = CITY_SLUGS[city];
       if (!slug) continue;
-      await B.load(win, `https://www.mourjan.com/sa/${slug}/vacancies/`, 2000);
+      const had = new Set();
+      for (let p = 1; p <= 4; p++) {
+      await B.load(win, `https://www.mourjan.com/sa/${slug}/vacancies/${p > 1 ? p + '/' : ''}`, 2000);
       const items = await B.run(win, () => {
         const seen = new Set();
         return [...document.querySelectorAll('a[href]')]
@@ -117,10 +119,12 @@ async function mourjan(profile, log) {
             return { url: a.href, title: (t.split(/[–\-|•]/).map(x => x.trim()).find(x => x.length > 3) || t).slice(0, 120), text: t.slice(0, 1500) };
           });
       }).catch(() => []);
-      for (const it of items) {
+      const fresh = items.filter(it => !had.has(it.url) && had.add(it.url)); if (!fresh.length) break;
+      for (const it of fresh) {
         out.push({ id: 'mj:' + (it.url.match(/(\d{6,})/) || [])[1], source: 'مرجان', title: it.title, company: '', city, url: it.url, text: it.text, posted: '', emails: extractEmails(it.text), applyType: 'link' });
       }
-      await B.sleep(1200);
+      await B.sleep(1500);
+      }
     }
   } catch (e) { log('مرجان: ' + e.message); } finally { win.destroy(); }
   return out;

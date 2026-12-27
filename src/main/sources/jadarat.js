@@ -111,7 +111,7 @@ async function jdApply() {
 
 // ---- flow ----
 const gotoPage = (d, dir) => d.run('jdPage', dir).catch(() => false);
-async function rewind(d) { for (let i = 0; i < 10 && await gotoPage(d, 'previous'); i++) { /* back to the first page */ } }
+async function rewind(d) { for (let i = 0; i < 12 && await gotoPage(d, 'previous'); i++) { /* back to the first page */ } }
 // The site forgets the filter on every load, so it is chosen again each time.
 async function openList(d, title) {
   await d.load(EXPLORE, 4000);
@@ -121,7 +121,7 @@ async function openList(d, title) {
   return f;
 }
 async function openDetails(d, key) {
-  for (let p = 0; p < 4; p++) {
+  for (let p = 0; p < 10; p++) {
     if (await d.run('jdOpenDetails', key).catch(() => false)) { await sleep(4000); return true; }
     if (!(await gotoPage(d, 'next'))) break;
   }
@@ -131,22 +131,23 @@ async function openDetails(d, key) {
 // Main entry; d is the Chrome driver. Returns { signedIn, results: [{job, status, reason}] }.
 // signedIn is null when the site didn't answer properly (nothing to ask the user for).
 async function run(d, profile, { limit, isKnown, log, stopped = () => false, onResult = () => {} }) {
-  const results = [];
+  const results = []; let seenCount = 0;
   const add = (r) => { results.push(r); onResult(r); };
   await d.load(EXPLORE, 4000);
   const state = await d.run('jdState');
   if (state === 'out') return { signedIn: false, results };
   if (state !== 'in') { log('جدارات: الموقع ما فتح زين، بجرّب الجولة الجاية'); return { signedIn: null, results }; }
-  const titles = profile.titles.filter(t => /[\u0600-\u06FF]/.test(t)).slice(0, 4);
+  const titles = profile.titles.filter(t => /[\u0600-\u06FF]/.test(t)).slice(0, 10);
   for (const title of titles) {
     if (stopped() || results.filter(r => r.status === 'applied').length >= limit) break;
     const f = await openList(d, title);
     if (f !== 'ok') { log(f === 'notitle' ? `جدارات: المسمى «${title}» غير موجود في قائمة جدارات` : `جدارات: ما قدرت أفلتر على «${title}» (${f})`); continue; }
     const seen = [];
-    for (let p = 0; p < 3; p++) {
+    for (let p = 0; p < 10; p++) {
       seen.push(...((await d.run('jdCards').catch(() => [])) || []));
       if (!(await gotoPage(d, 'next'))) break;
     }
+    seenCount += seen.length;
     for (const c of seen) {
       if (stopped() || results.filter(r => r.status === 'applied').length >= limit) break;
       const id = 'jd:' + (c.company + '|' + c.title + '|' + c.date);
@@ -169,7 +170,7 @@ async function run(d, profile, { limit, isKnown, log, stopped = () => false, onR
       await sleep(2000);
     }
   }
-  return { signedIn: true, results };
+  return { signedIn: true, results, seen: seenCount };
 }
 
 module.exports = { run, EXPLORE };
