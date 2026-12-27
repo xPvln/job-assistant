@@ -207,3 +207,19 @@ body{overflow-wrap:break-word}
 .card>div,.item>div,.row>*,.field,.box>*{min-width:0}
 .card .k,.card .v,.item .t,.item .m,.box span,.badge{overflow-wrap:anywhere}
 .btn{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+
+/* CV choice, ad questions, what changed */
+.picks{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+@media(max-width:760px){.picks{grid-template-columns:1fr}}
+.pick{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:14px;padding:14px 16px;cursor:pointer;line-height:1.7}
+.pick.on{border-color:var(--brand);background:var(--brand-tint)}
+.pick input{margin-top:7px;accent-color:var(--brand);width:auto}
+.diffs{margin-top:8px;max-height:320px;overflow:auto}
+.diff{padding:10px 0;border-bottom:1px solid var(--line2);font-size:13px;line-height:1.6}
+.diff .was{opacity:.6;text-decoration:line-through;text-align:left}
+.diff .now{text-align:left}
+.q{padding:14px 0;border-bottom:1px solid var(--line2);display:grid;gap:8px;justify-items:start}
+.q .inrow{width:100%}
+.q:last-child{border-bottom:0}
+details.section>summary{cursor:pointer}
+.score{font-size:15px;margin:4px 0 10px}.score b{font-size:26px;color:var(--brand)}

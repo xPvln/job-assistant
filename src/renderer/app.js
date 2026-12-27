@@ -12,7 +12,7 @@ let progress = { on: false, text: '', logs: [] };
 
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const CITY_PRESETS = ['الرياض', 'جدة', 'مكة', 'المدينة', 'الدمام', 'الخبر', 'الخرج', 'الطائف', 'أبها', 'تبوك', 'بريدة', 'حائل', 'جازان', 'الأحساء', 'الجبيل', 'نجران'];
-const STATUS = { applied: 'تم التقديم', needs_action: 'يحتاجك', skipped: 'تم التخطي', error: 'خطأ', replied: 'ردّوا', interview: 'مقابلة 🎉', rejected: 'اعتذروا', offer: 'عرض وظيفي 🎉' };
+const STATUS = { retry: 'الجولة الجاية', applied: 'تم التقديم', needs_action: 'يحتاجك', skipped: 'تم التخطي', error: 'خطأ', replied: 'ردّوا', interview: 'مقابلة 🎉', rejected: 'اعتذروا', offer: 'عرض وظيفي 🎉' };
 
 // Scrolling the page must never change a number the user typed.
 document.addEventListener('wheel', () => { const a = document.activeElement; if (a && a.type === 'number') a.blur(); }, { passive: true });
@@ -227,7 +227,8 @@ function formLinkedIn(L) {
     toggleRow('قدّم على الوظايف (Easy Apply)', 'يعبّي النموذج ويرفع سيرتك ويرسل.', !!L.easyApply, v => L.easyApply = v),
     toggleRow('قدّم في مواقع الشركات', 'لما يكون زر «تقديم» يودّي لموقع الشركة. إذا الموقع يبي حساب أنبهك.', !!L.external, v => L.external = v),
     toggleRow('دوّر في منشورات التوظيف', 'وإذا فيها إيميل أرسل سيرتك.', !!S.sources.linkedinPosts, v => S.sources.linkedinPosts = v),
-    toggleRow('تواصل مع الريكروترز', 'دعوات تواصل لمسؤولي التوظيف في مدينتك، متباعدة.', !!L.connect, v => L.connect = v),
+    toggleRow('تواصل مع الريكروترز', 'دعوات لمسؤولي التوظيف ومدراء مجالك في مدينتك، متباعدة. ما أضيف أحد من الشركات اللي تتخطاها.', !!L.connect, v => L.connect = v),
+    toggleRow('سلّم على الريكروترز اللي قبلوا دعوتك', 'رسالة قصيرة وحدة لكل واحد: شكر، ومسماك، وعرض إرسال سيرتك. 3 في الجولة كحد أقصى.', !!L.greet, v => L.greet = v),
     toggleRow('شيك الرسائل', 'أنبهك إذا أحد كلمك وأجهّز لك رد.', !!L.inbox, v => L.inbox = v),
     toggleRow('رد على الرسائل لحالي', 'يحتاج مفتاح ذكاء. الأفضل تخليه مقفل وتراجع الرد بنفسك.', !!L.autoReply, v => L.autoReply = v),
     (() => {
@@ -316,7 +317,7 @@ function interviewBox() {
   requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; document.getElementById('ivInput')?.focus({ preventScroll: true }); });
   return [log, form];
 }
-function viewMe() { return [h('div', { class: 'bar' }, h('div', {}, h('h1', {}, 'خلني أعرفك'), h('p', { class: 'muted' }, 'أجوبتك تنحفظ في جهازك، وأستخدمها في نماذج التقديم والرسائل.'))), ...interviewBox()]; }
+function viewMe() { return [h('div', { class: 'bar' }, h('div', {}, h('h1', {}, 'خلني أعرفك'), h('p', { class: 'muted' }, 'أجوبتك تنحفظ في جهازك، وأستخدمها في نماذج التقديم والرسائل والسيرة.'))), adQuestionsBox(), ...interviewBox()]; }
 
 /* ---------- onboarding ---------- */
 function welcome() {
@@ -366,6 +367,21 @@ function onboarding() {
       h('button', { class: 'btn primary lg', onclick: () => go(1) }, s.next || 'التالي', step < STEPS.length - 1 ? ic('next') : ic('check'))));
 }
 
+const KIND = { title: 'العنوان', summary: 'الملخص', bullet: 'نقطة خبرة', skill: 'مهارة', skillList: 'المهارات' };
+const changeList = (l) => h('div', { class: 'diffs' }, (l || []).map(c => h('div', { class: 'diff' }, h('span', { class: 'muted' }, KIND[c.kind] || ''), h('div', { dir: 'ltr', class: 'was' }, c.from), h('div', { dir: 'ltr', class: 'now' }, c.to))));
+
+/* ---------- questions that came from job ads ---------- */
+const GAP_AR = {"Customer Service":"خدمة العملاء","Customer Relations":"علاقات العملاء","Sales":"المبيعات","Business Development":"تطوير الأعمال","Marketing":"التسويق","Digital Marketing":"التسويق الرقمي","Social Media":"إدارة حسابات التواصل","Content Writing":"كتابة المحتوى","Cold Calling":"الاتصال البارد بالعملاء","Negotiation":"التفاوض","Field Sales":"المبيعات الميدانية","Cash Handling":"المحاسبة والكاش","Event Coordination":"تنسيق الفعاليات","Administrative Support":"الأعمال الإدارية","Data Entry":"إدخال البيانات","Records Management":"إدارة السجلات والملفات","Report Writing":"كتابة التقارير","Scheduling":"جدولة المواعيد","Human Resources":"الموارد البشرية","Recruitment":"التوظيف والاستقطاب","Payroll":"مسيرات الرواتب","GOSI & Qiwa":"التأمينات وقوى","Government Relations":"العلاقات الحكومية والتعقيب","Accounting":"المحاسبة","Invoicing":"الفواتير","VAT & Zakat":"الضريبة والزكاة","Budgeting":"إعداد الميزانيات","Procurement":"المشتريات","Inventory Control":"إدارة المخزون","Logistics":"الخدمات اللوجستية","Microsoft Excel":"Excel","Microsoft Office":"برامج Office","Power BI":"Power BI","Data Analysis":"تحليل البيانات","SQL":"SQL","Python":"Python","JavaScript":"JavaScript","SAP":"برنامج SAP","Oracle":"برنامج Oracle","Odoo":"برنامج Odoo","ERP Systems":"أنظمة ERP","Salesforce":"Salesforce","Technical Support":"الدعم الفني","Networking":"الشبكات","Cybersecurity":"الأمن السيبراني","Graphic Design":"التصميم الجرافيكي","AutoCAD":"AutoCAD","Revit":"Revit","Civil 3D":"Civil 3D","SketchUp":"SketchUp","GIS":"نظم المعلومات الجغرافية GIS","Primavera P6":"Primavera P6","MS Project":"MS Project","Project Management":"إدارة المشاريع","Project Coordination":"تنسيق المشاريع","Site Supervision":"الإشراف على المواقع","Quality Control":"ضبط الجودة","HSE Compliance":"السلامة والصحة المهنية","Shop Drawings":"المخططات التنفيذية","Quantity Surveying":"حصر الكميات","Preventive Maintenance":"الصيانة الوقائية","Operation & Maintenance":"التشغيل والصيانة","Irrigation Systems":"أنظمة الري","Landscape Maintenance":"صيانة وتنسيق الحدائق","Softscape":"أعمال الزراعة (Softscape)","Hardscape":"أعمال Hardscape","Pest Control":"مكافحة الآفات","Fertilization":"التسميد","Greenhouse Management":"البيوت المحمية","Food Safety":"سلامة الغذاء","Teaching":"التدريس","Training":"التدريب","Nursing Care":"التمريض","Driving License":"رخصة قيادة","Team Leadership":"قيادة الفريق","Teamwork":"العمل ضمن فريق","Communication":"مهارات التواصل","Problem Solving":"حل المشكلات","Time Management":"إدارة الوقت","Presentation Skills":"العروض التقديمية"};
+const adQuestions = () => ({ gaps: Object.entries(S.profile.gaps || {}).sort((a, b) => b[1] - a[1]).slice(0, 8), asks: (S.profile.asks || []).slice().sort((a, b) => b.n - a.n).slice(0, 12) });
+function adQuestionsBox() {
+  const { gaps, asks } = adQuestions(); if (!gaps.length && !asks.length) return null;
+  const after = async (fn, msg) => { if (await safe(fn)) { toast(msg); await refresh(); } };
+  return h('div', { class: 'section' }, shead('search', 'أسئلة طلعت من الإعلانات'),
+    h('p', { class: 'small muted' }, 'الإعلانات تطلب هذي الأشياء وما لقيتها في سيرتك ولا أجوبتك. جاوب مرة وحدة، وأستخدمها في النماذج وفي السيرة. لا تقول «نعم» إلا إذا صح.'),
+    ...gaps.map(([k, n]) => { const d = h('input', { type: 'text', placeholder: 'تفاصيل (اختياري): وين استخدمتها؟' }); return h('div', { class: 'q' }, h('div', {}, h('b', {}, k === 'Driving License' ? 'عندك رخصة قيادة؟' : `عندك خبرة في ${GAP_AR[k] || k}؟`), h('span', { class: 'small muted' }, ` طلبها ${n === 1 ? 'إعلان' : n === 2 ? 'إعلانين' : n <= 10 ? n + ' إعلانات' : n + ' إعلان'}`)), h('div', { class: 'inrow' }, d, h('button', { class: 'btn sm primary', onclick: () => after(() => window.api.gapAnswer(k, true, d.value), 'سجّلتها لك') }, 'نعم'), h('button', { class: 'btn sm', onclick: () => after(() => window.api.gapAnswer(k, false, ''), 'تمام، ما بأذكرها') }, 'لا'))); }),
+    ...asks.map(a => { const box = a.options && a.options.length ? null : h('input', { type: 'text', placeholder: 'جوابك' }); const say = (v) => after(() => window.api.askAnswer(a.k, v), 'حفظت جوابك، وبأرجع أقدّم'); return h('div', { class: 'q' }, h('b', { dir: 'auto' }, a.q), box ? h('div', { class: 'inrow' }, box, h('button', { class: 'btn sm primary', onclick: () => box.value.trim() ? say(box.value) : toast('اكتب جوابك') }, 'احفظ')) : h('div', { class: 'opts' }, a.options.map(o => h('button', { class: 'btn sm', onclick: () => say(o) }, o))), h('button', { class: 'btn ghost sm', onclick: () => after(() => window.api.askAnswer(a.k, ''), 'شلته') }, 'تجاهل')); }));
+}
+
 /* ---------- dashboard ---------- */
 function jobItem(j) {
   const acts = [];
@@ -375,13 +391,15 @@ function jobItem(j) {
     acts.push(h('button', { class: 'btn sm', onclick: async () => { await window.api.markJob(j.id, 'applied'); refresh(); } }, 'قدّمت بنفسي'));
     acts.push(h('button', { class: 'btn ghost sm', onclick: async () => { await window.api.markJob(j.id, 'skipped'); refresh(); } }, 'تجاهل'));
   }
+  if (j.cvSent) acts.push(h('button', { class: 'btn ghost sm', onclick: () => safe(() => window.api.jobCv(j.id)) }, ic('file'), 'السيرة المرسلة'));
   const date = (j.appliedAt || j.seenAt || '').slice(0, 10);
   return h('div', { class: 'item ' + j.status },
     h('div', { class: 'grow' },
       h('div', { class: 't' }, j.title || '—'),
       h('div', { class: 'm' }, [j.company, j.city, j.source, date].filter(Boolean).join(' · ')),
       j.reason && h('div', { class: 'm why' }, j.reason),
-      j.followedUpAt && h('div', { class: 'm why' }, 'أرسلت متابعة ' + j.followedUpAt.slice(0, 10))),
+      j.followedUpAt && h('div', { class: 'm why' }, 'أرسلت متابعة ' + j.followedUpAt.slice(0, 10)),
+      j.cvSent && h('details', { class: 'small muted' }, h('summary', {}, 'السيرة تعدّلت على مقاس الوظيفة'), changeList(j.cvChanges))),
     h('div', { class: 'side2' },
       h('span', { class: 'badge ' + j.status }, STATUS[j.status] || j.status),
       acts.length ? h('div', { class: 'acts' }, acts) : null));
@@ -410,6 +428,9 @@ function viewHome() {
     progressBox(),
     !busy && last?.notes?.length ? box('alert', '', h('b', {}, 'ملاحظات آخر جولة'), ...last.notes.slice(-5).map(n => h('div', { class: 'small' }, n))) : null,
     !S.profile.interview?.done ? box('user', 'inline', h('span', {}, 'جاوب على أسئلتي عن خبرتك عشان تصير تقديماتك أقوى.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'me'; render(); } }, S.profile.interview ? 'كمّل الأسئلة' : 'نبدأ')) : null,
+    (() => { const q = adQuestions(); const n = q.gaps.length + q.asks.length; return n ? box('search', 'inline', h('span', {}, `عندي ${n === 1 ? 'سؤال' : n === 2 ? 'سؤالين' : n <= 10 ? n + ' أسئلة' : n + ' سؤال'} من الإعلانات، جوابك يقوّي تقديمك.`), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'me'; render(); } }, 'جاوب')) : null; })(),
+    S.profile.cvMade && !S.profile.cvOrig ? box('file', 'warn inline', h('span', {}, 'السيرة اللي تنرسل الحين صنعها البرنامج. إذا عندك ملف سيرتك الأصلي ارفعه، والبرنامج يرسله مثل ما هو.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'cv'; render(); } }, 'ارفع سيرتي')) : null,
+    S.profile.phone && !/^(?:\+?966|00966|0)?5\d{8}$/.test(S.profile.phone.replace(/[\s()-]/g, '')) ? box('alert', 'warn inline', h('span', {}, 'رقم جوالك المسجّل ', h('bdi', {}, S.profile.phone), ' شكله ناقص أو غلط.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; render(); } }, 'عدّله')) : null,
     S.sources.jadarat && S.jadaratSignedIn === false && (S.chromeStatus || {}).connected ? box('login', 'warn inline', h('span', {}, 'جدارات تحتاج تسجيل دخولك عشان أقدّم فيها.'), ' ', h('button', { class: 'btn sm', onclick: () => safe(() => window.api.jadaratLogin()) }, 'سجّل دخول')) : null,
     (S.sources.jadarat || (S.sources.linkedin && S.linkedin.accepted)) && !(S.chromeStatus || {}).connected ? box('in', 'warn inline', h('span', {}, 'إضافة كروم مو متصلة: افتح كروم عشان أقدّم في LinkedIn وجدارات.'), ' ', h('button', { class: 'btn sm', onclick: () => { tab = 'settings'; render(); } }, 'الإعدادات')) : null,
     S.sources.linkedin && S.linkedin.accepted && (S.chromeStatus || {}).connected && S.linkedinSignedIn === false ? box('in', 'warn inline', h('span', {}, 'سجّل دخولك في LinkedIn داخل كروم.')) : null,
@@ -490,15 +511,17 @@ function liProfileSection() {
   const draw = () => {
     if (!liProf) {
       out.replaceChildren(
-        h('p', { class: 'small muted' }, 'أفحص بروفايلك في لينكدإن من كروم حقك، وأجهّز لك عنوان ونبذة ومهارات وصورة وغلاف. ما أغيّر شي إلا اللي توافق عليه.'),
-        h('button', { class: 'btn primary', disabled: liProfBusy, onclick: async () => { liProfBusy = true; draw(); toast('أقرأ بروفايلك من كروم… (دقيقة تقريباً)'); const r = await safe(() => window.api.liProfRead()); liProfBusy = false; if (r) { liProf = { ...r, plan: { headline: r.suggestions.headline, about: r.suggestions.about, skills: [...r.suggestions.skills], photo: false, banner: false, useHeadline: true, useAbout: !!r.suggestions.about, } }; } draw(); } }, ic('in'), liProfBusy ? 'أقرأ بروفايلك…' : 'افحص حسابي'));
+        h('p', { class: 'small muted' }, 'أفحص بروفايلك كامل من كروم حقك وأعطيك تقرير: وش ناقص، وش غلط، وكيف ينحل. وبعدها أعبّي لك العنوان والنبذة والخبرات ومهامها والتعليم والمهارات واللغات والصورة والغلاف. ما أغيّر شي إلا اللي توافق عليه.'),
+        h('button', { class: 'btn primary', disabled: liProfBusy, onclick: async () => { liProfBusy = true; draw(); toast('أقرأ بروفايلك من كروم… (دقيقتين تقريباً)'); const r = await safe(() => window.api.liProfRead()); liProfBusy = false; if (r) { liProf = { ...r, plan: { headline: r.suggestions.headline, about: r.suggestions.about, skills: [...r.suggestions.skills], photo: false, banner: false, useHeadline: true, useAbout: !!r.suggestions.about, off: new Set() } }; } draw(); } }, ic('in'), liProfBusy ? 'أقرأ بروفايلك…' : 'افحص حسابي'));
       return;
     }
     const pl = liProf.plan, cur = liProf.current;
-    const auditBox = h('ul', { class: 'audit' }, liProf.audit.map(a => h('li', { class: a.ok ? 'ok' : 'bad' }, h('b', {}, (a.ok ? '✓ ' : '✗ ') + a.title), a.ok ? null : h('div', { class: 'small muted' }, a.tip))));
+    const auditBox = h('ul', { class: 'audit' }, liProf.audit.map(a => h('li', { class: a.ok ? 'ok' : 'bad' }, h('b', {}, (a.ok ? '✓ ' : '✗ ') + a.title), a.ok ? null : h('div', { class: 'small muted' }, a.tip), !a.ok && a.manual && a.link ? h('button', { class: 'btn ghost sm', onclick: () => window.api.openLink(a.link) }, ic('ext'), 'افتح المكان') : null)));
+    const M = liProf.missing || {}; const pick = (k, i, t, d) => { const id = k + i; return toggleRow(t, d, !pl.off.has(id), v => v ? pl.off.delete(id) : pl.off.add(id)); }; const chosen = (k) => (M[k] || []).filter((_, i) => !pl.off.has(k + i));
+    const adds = [...(M.experience || []).map((e, i) => pick('experience', i, `خبرة: ${e.role} في ${e.company}`, `${e.from} – ${e.to}`)), ...(M.describe || []).map((e, i) => pick('describe', i, `مهام: ${e.role} في ${e.company}`, ((n) => (n === 1 ? 'نقطة' : n === 2 ? 'نقطتين' : n + ' نقاط'))(e.text.split('\n').length) + ' من سيرتك')), ...(M.education || []).map((e, i) => pick('education', i, 'تعليم: ' + e.school, e.degree)), ...(M.languages || []).map((e, i) => pick('languages', i, 'لغة: ' + e.name, '')), ...(M.certifications || []).map((e, i) => pick('certifications', i, 'شهادة: ' + e.name, e.issuer))];
     const head = h('textarea', { class: 'short', value: pl.headline, oninput: e => pl.headline = e.target.value });
     const about = h('textarea', { value: pl.about, oninput: e => pl.about = e.target.value });
-    const skillsBox = h('div', {}, chips(pl.skills, { placeholder: 'أضف مهارة واضغط Enter' }));
+    const skillsBox = h('div', {}, chips(pl.skills, { placeholder: 'أضف مهارة واضغط Enter', presets: liProf.suggestions.maybe || [] }));
     // photo editor
     const cv = h('canvas', { width: 400, height: 400, class: 'photoCanvas' });
     let img = null; const st = { zoom: 1, dy: 0, dx: 0, light: 1.05 };
@@ -513,18 +536,20 @@ function liProfileSection() {
     drawBanner();
     const saveBanner = async () => { if (await safe(() => window.api.liProfSavePhoto(bn.toDataURL('image/jpeg', 0.9), 'banner'), 'انحفظ الغلاف')) { pl.banner = true; draw(); } };
     const runApply = async () => {
-      const plan = { headline: pl.useHeadline ? pl.headline : '', about: pl.useAbout ? pl.about : '', skills: pl.skills, photo: pl.photo, banner: pl.banner };
-      if (!plan.headline && !plan.about && !plan.skills.length && !plan.photo && !plan.banner) return toast('ما اخترت شي');
+      const plan = { headline: pl.useHeadline ? pl.headline : '', about: pl.useAbout ? pl.about : '', skills: pl.skills, photo: pl.photo, banner: pl.banner, experience: chosen('experience'), describe: chosen('describe'), education: chosen('education'), languages: chosen('languages'), certifications: chosen('certifications') };
+      if (!plan.headline && !plan.about && !plan.skills.length && !plan.photo && !plan.banner && !plan.experience.length && !plan.describe.length && !plan.education.length && !plan.languages.length && !plan.certifications.length) return toast('ما اخترت شي');
       liProfBusy = true; liProfLog = []; draw(); toast('أطبّق في كروم… خلّ كروم مفتوح');
       const r = await safe(() => window.api.liProfApply(plan));
       liProfBusy = false; if (r) liProfLog = r.map(x => (x.ok ? '✓ ' : '✗ ') + x.name + (x.error ? ' — ' + x.error : '')); draw();
     };
-    out.replaceChildren(
-      shead('alert', 'تقرير حسابك'), auditBox,
+    out.replaceChildren(...[
+      shead('alert', 'تقرير حسابك'), liProf.score != null ? h('div', { class: 'score' }, h('b', {}, liProf.score + '٪'), h('span', { class: 'muted' }, liProf.score >= 85 ? ' حسابك قوي، باقي لمسات.' : liProf.score >= 60 ? ' حسابك زين، والنواقص هذي تفرق معك.' : ' حسابك يحتاج شغل، ابدأ بأول النقاط.')) : null, auditBox,
+      liProf.suggestions.tips?.length ? h('ul', { class: 'tips' }, liProf.suggestions.tips.map(x => h('li', {}, x))) : null,
       shead('spark', 'التعديلات المقترحة (عدّل عليها وأشّر اللي تبيه)'),
       toggleRow('غيّر العنوان', 'الحالي: ' + (cur.headline || '—'), pl.useHeadline, v => pl.useHeadline = v), field('العنوان الجديد', head),
       toggleRow('غيّر النبذة', 'الحالية: ' + ((cur.about || '—').slice(0, 120)) + '…', pl.useAbout, v => pl.useAbout = v), field('النبذة الجديدة', about),
-      field('مهارات أضيفها (' + pl.skills.length + ')', skillsBox, 'عندك الحين: ' + (cur.skills.join('، ') || 'ولا وحدة')),
+      field('مهارات أضيفها (' + pl.skills.length + ')', skillsBox, 'عندك الحين: ' + (cur.skills.join('، ') || 'ولا وحدة') + '. الأزرار اللي تحت مهارات مطلوبة في مجالك: اضغط اللي تعرفه فعلاً.'),
+      adds.length ? shead('brief', 'أضيفها لحسابك من سيرتك') : null, ...adds,
       shead('user', 'الصورة الشخصية'),
       h('div', { class: 'photoRow' }, cv, h('div', { class: 'grow' },
         h('button', { class: 'btn sm', onclick: () => file.click() }, ic('file'), 'اختر صورة'), file,
@@ -536,16 +561,36 @@ function liProfileSection() {
       h('div', { class: 'acts' },
         h('button', { class: 'btn primary', disabled: liProfBusy, onclick: runApply }, ic('in'), liProfBusy ? 'أطبّق…' : 'طبّق التعديلات على حسابي'),
         h('button', { class: 'btn ghost', onclick: () => { liProf = null; draw(); } }, 'افحص من جديد')),
-      liProfLog.length ? h('ul', { class: 'tips' }, liProfLog.map(x => h('li', {}, x))) : null);
+      liProfLog.length ? h('ul', { class: 'tips' }, liProfLog.map(x => h('li', {}, x))) : null].filter(Boolean));
   };
   draw();
   return h('div', { class: 'section' }, shead('in', 'جهّز حسابي في لينكدإن'), out);
 }
 
-let cvDraft = null; let liSug = null;
+let cvDraft = null; let cvOpen = false; let tryJob = { title: '', text: '' }; let tryOut = null; let tryBusy = false;
+const WHY = { same: 'سيرتك مناسبة لهذي الوظيفة مثل ما هي، ما احتاجت تعديل.', type: 'ملف .doc القديم ما أقدر أعدّل داخله. احفظه PDF أو Word جديد (docx) وارفعه.', arabic: 'سيرتك بالعربي. ارفع نسخة إنجليزية عشان أعدّلها لكل وظيفة.', unreadable: 'الملف صورة أو ما ينقرأ نصه، فما أقدر أعدّل داخله. ارفعه PDF نصي أو Word.' };
+function cvSection() {
+  const P = S.profile; const tailor = P.cvMode === 'tailor'; const r = P.cvRead;
+  const opt = (v, t, d) => h('label', { class: 'pick' + ((v === 'tailor') === tailor ? ' on' : '') }, h('input', { type: 'radio', name: 'cvmode', checked: (v === 'tailor') === tailor, onchange: async () => { if (await safe(() => window.api.cvMode(v), v === 'tailor' ? 'بأعدّلها لكل وظيفة' : 'بأرسلها مثل ما هي')) refresh(); } }), h('div', {}, h('b', {}, t), h('div', { class: 'small muted' }, d)));
+  const up = async () => { const n = await safe(() => window.api.pickCv()); if (n) { cvDraft = null; tryOut = null; toast('انرفعت سيرتك'); refresh(); } };
+  const out = tryOut ? h('div', { class: 'field' }, tryOut.changed ? h('div', {}, h('p', {}, h('b', {}, 'فتحت لك النسخة المعدّلة. هذا اللي تغيّر، والباقي مثل ما هو:')), changeList(tryOut.changes)) : h('p', { class: 'muted' }, WHY[tryOut.why] || 'ما قدرت أعدّل هالملف بدون ما يتأثر شكله، فبأرسله مثل ما هو.')) : null;
+  return h('div', { class: 'section' }, shead('file', 'سيرتك'),
+    h('div', { class: 'file' + (P.cvName ? ' has' : '') }, h('span', { class: 'fic' }, ic('file')), h('div', { class: 'grow' }, h('b', {}, P.cvName || 'ما رفعت سيرة للحين'), h('div', { class: 'small muted' }, !P.cvName ? 'PDF أو Word.' : P.cvMade ? 'صنعها البرنامج.' : r && r.experience.length ? `قريت منها ${r.experience.length === 1 ? 'خبرة وحدة' : r.experience.length === 2 ? 'خبرتين' : r.experience.length + ' خبرات'} و${r.skills.length} مهارة.` : 'ملفك الأصلي.')),
+      P.cvName ? h('button', { class: 'btn sm', onclick: () => safe(() => window.api.previewCv()) }, 'افتحها') : null, h('button', { class: 'btn sm' + (P.cvName && !P.cvMade ? '' : ' primary'), onclick: up }, P.cvName ? 'ارفع غيرها' : 'ارفع سيرتي'),
+      P.cvOrig ? h('button', { class: 'btn sm primary', onclick: async () => { if (await safe(() => window.api.restoreCv(), 'رجعت سيرتك الأصلية')) { cvDraft = null; refresh(); } } }, 'ارجع لسيرتي الأصلية') : null),
+    h('div', { class: 'picks', role: 'radiogroup', 'aria-label': 'وش أرسل للشركات' },
+      opt('original', 'أرسل سيرتي مثل ما هي', 'نفس ملفك بالضبط، بدون أي تغيير.'),
+      opt('tailor', 'عدّلها على مقاس كل وظيفة', 'نفس الشكل والخط والأماكن. أقدّم الأهم للوظيفة، وأستخدم كلامك وأجوبتك بس، وكلها بالإنجليزي.')),
+    tailor || tryOut ? h('div', {}, shead('spark', 'شف كيف تطلع قبل ما أرسلها'),
+      field('مسمى الوظيفة', h('input', { type: 'text', value: tryJob.title, placeholder: 'Sales Representative', oninput: e => tryJob.title = e.target.value })),
+      field('نص الإعلان', h('textarea', { value: tryJob.text, placeholder: 'الصق نص أي إعلان هنا', oninput: e => tryJob.text = e.target.value })),
+      h('button', { class: 'btn', disabled: tryBusy, onclick: async () => { tryBusy = true; tryOut = null; render(); const x = await safe(() => window.api.tryCv(tryJob.title, tryJob.text)); tryBusy = false; tryOut = x; render(); } }, ic('play'), tryBusy ? 'أعدّلها…' : 'جرّب، بدون إرسال'), out,
+      S.ai && Object.values(S.ai.has || {}).some(Boolean) ? null : h('p', { class: 'small muted' }, 'بدون مفتاح ذكاء: أرتّب النقاط والمهارات والعنوان على الوظيفة. مع مفتاح مجاني (الإعدادات): أحسّن الصياغة نفسها بعد.')) : null);
+}
+
 function viewCv() {
   const P = S.profile;
-  if (!cvDraft) cvDraft = JSON.parse(JSON.stringify(P.cvData || { lang: 'en', name: P.fullName, title: P.titles.find(t => /[a-z]/i.test(t)) || '', phone: P.phone, email: P.email, city: (P.cities[0] || ''), linkedin: P.linkedinUrl, summary: P.about, experience: [], education: [], skills: [], certs: [], languages: [] }));
+  if (!cvDraft) cvDraft = JSON.parse(JSON.stringify(P.cvData || P.cvRead || { name: P.nameEn || (/[a-z]/i.test(P.fullName) ? P.fullName : ''), title: P.titles.find(t => /[a-z]/i.test(t)) || '', phone: P.phone, email: P.email, city: (P.cities[0] || ''), linkedin: P.linkedinUrl, summary: P.about, experience: [], education: [], skills: [], certs: [], languages: [] }));
   const c = cvDraft;
   const inp = (k, ph, dir) => h('input', { type: 'text', value: c[k] || '', placeholder: ph || '', dir: dir || null, oninput: e => c[k] = e.target.value });
   const lines = (k, ph) => h('textarea', { value: (c[k] || []).join('\n'), placeholder: ph, oninput: e => c[k] = e.target.value.split('\n').map(x => x.trim()).filter(Boolean) });
@@ -556,28 +601,13 @@ function viewCv() {
     field('الإنجازات (سطر لكل نقطة)', h('textarea', { value: (e.bullets || []).join('\n'), oninput: ev => e.bullets = ev.target.value.split('\n').map(x => x.trim()).filter(Boolean) })),
     h('button', { class: 'btn ghost sm', onclick: () => { c.experience.splice(i, 1); drawExp(); } }, ic('trash'), 'احذف الخبرة'))));
   drawExp();
-  const paste = h('textarea', { placeholder: 'الصق نص سيرتك الحالية هنا وأنا أوزعه على الخانات…' });
-  const sug = h('div');
-  const drawSug = () => {
-    if (!liSug) return sug.replaceChildren();
-    const copy = (t) => h('button', { class: 'btn sm', onclick: () => { navigator.clipboard.writeText(t).then(() => toast('انسخ ✓')); } }, 'انسخ');
-    sug.replaceChildren(
-      field('العنوان (Headline)', h('div', { class: 'inrow' }, h('div', { class: 'msg grow' }, liSug.headline), copy(liSug.headline))),
-      field('نبذة (About)', h('div', { class: 'inrow' }, h('div', { class: 'msg grow' }, liSug.about), copy(liSug.about))),
-      liSug.skills?.length ? field('مهارات', h('div', { class: 'inrow' }, h('div', { class: 'msg grow' }, liSug.skills.join(' · ')), copy(liSug.skills.join(', ')))) : null,
-      liSug.tips?.length ? h('ul', { class: 'tips' }, liSug.tips.map(t => h('li', {}, t))) : null,
-      h('button', { class: 'btn', onclick: () => window.api.openLinkedInProfile() }, ic('in'), 'افتح بروفايلك والصق'));
-  };
-  drawSug();
   return [
-    h('div', { class: 'bar' }, h('h1', {}, 'سيرتي و LinkedIn'), h('div', { class: 'acts' },
-      P.cvName ? h('button', { class: 'btn', onclick: () => safe(() => window.api.previewCv()) }, ic('file'), 'افتح سيرتي الحالية') : null)),
+    h('div', { class: 'bar' }, h('h1', {}, 'سيرتي و LinkedIn')),
+    cvSection(),
     liProfileSection(),
-    h('div', { class: 'section' }, shead('file', 'صانع السيرة الذاتية'),
-      h('p', { class: 'small muted' }, 'سيرة نظيفة تقرأها أنظمة التوظيف (ATS)، صفحة وحدة PDF. لما تضغط «اصنع» تصير هي السيرة اللي أرسلها.'),
-      field('عندك سيرة؟ الصقها', paste),
-      h('button', { class: 'btn sm', onclick: async () => { const r = await safe(() => window.api.parseCv(paste.value)); if (r) { Object.assign(c, Object.fromEntries(Object.entries(r).filter(([, v]) => v && (!Array.isArray(v) || v.length)))); render(); toast('وزعتها على الخانات، راجعها'); } } }, 'وزّعها على الخانات'),
-      h('div', { class: 'row' }, field('لغة السيرة', (() => { const sel = h('select', { onchange: e => c.lang = e.target.value }, h('option', { value: 'en' }, 'English'), h('option', { value: 'ar' }, 'العربية')); sel.value = c.lang || 'en'; return sel; })()), field('الاسم', inp('name'))),
+    h('details', { class: 'section', open: cvOpen, ontoggle: e => { cvOpen = e.target.open; } }, h('summary', {}, h('b', {}, 'ما عندك سيرة؟ اصنع وحدة بالإنجليزي')),
+      h('p', { class: 'small muted' }, 'سيرة مرتبة تقرأها أنظمة التوظيف (ATS). تطلع دايم بالإنجليزي. ملفك الأصلي ما ينحذف، وترجع له متى ما بغيت.'),
+      field('الاسم بالإنجليزي', inp('name', 'Mohammed Abdullah Al Ahmad', 'ltr')),
       h('div', { class: 'row' }, field('المسمى', inp('title', 'Agricultural Engineer')), field('المدينة', inp('city'))),
       h('div', { class: 'row' }, field('الجوال', inp('phone', '', 'ltr')), field('الإيميل', inp('email', '', 'ltr'))),
       field('LinkedIn', inp('linkedin', 'https://www.linkedin.com/in/…', 'ltr')),
@@ -591,11 +621,7 @@ function viewCv() {
       h('div', { class: 'acts' },
         h('button', { class: 'btn', onclick: async () => { const r = await safe(() => window.api.improveCv(c)); if (r) { cvDraft = r; render(); toast('حسّنتها، راجعها قبل ما تصنع'); } } }, ic('spark'), 'حسّنها بالذكاء'),
         h('button', { class: 'btn', onclick: () => safe(() => window.api.saveCv(c), 'انحفظت') }, 'احفظ'),
-        h('button', { class: 'btn primary', onclick: async () => { const r = await safe(() => window.api.buildCv(c)); if (r) { toast('✅ صارت سيرتك: ' + r.name); refresh(); } } }, ic('file'), 'اصنع السيرة PDF'))),
-    h('div', { class: 'section' }, shead('in', 'تحسين بروفايل LinkedIn'),
-      h('p', { class: 'small muted' }, 'أجهّز لك عنوان ونبذة ومهارات على مقاس الوظايف اللي تبيها، وتلصقها في بروفايلك.'),
-      h('button', { class: 'btn primary', onclick: async () => { const r = await safe(() => window.api.liSuggest()); if (r) { liSug = r; drawSug(); } } }, ic('spark'), 'جهّز لي اقتراحات'),
-      sug)
+        h('button', { class: 'btn primary', onclick: async () => { const r = await safe(() => window.api.buildCv(c)); if (r) { cvDraft = null; toast('✅ صارت سيرتك: ' + r.name); refresh(); } } }, ic('file'), 'اصنع السيرة PDF')))
   ];
 }
 
