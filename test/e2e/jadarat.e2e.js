@@ -22,7 +22,7 @@ const card=(t,c,city,a)=>'<div class="card"><div>'+t+'</div><div>'+c+'</div><div
 const P=[[card('مهندس زراعي','شركة ب','الرياض',''),card('مهندس زراعي','شركة ج','مكة المكرمة',B)],[card('مهندس زراعي','شركة أ','الرياض',B)]];
 function show(){M.innerHTML='';const [p,n]=document.querySelectorAll('[aria-label]');p.disabled=pg===0;n.disabled=!on||pg===1;setTimeout(()=>{M.innerHTML=on?P[pg].join(''):card('محاسب','شركة د','الرياض',B)},3900)}
 function apply(){on=pick==='مهندس زراعي';pg=0;show()} function go(d){pg+=d;show()} show();
-function details(){M.innerHTML='<div>مهندس زراعي الرياض دوام كامل 9000 الخبرة العملية 2</div><button onclick="ask()">تقديم</button>'}
+function details(){M.innerHTML='<div>مهندس زراعي الرياض رقم الإعلان 734521 دوام كامل '+(window.lo?'7,500 الى 8,000':'9,000 الى 9,500')+' الخبرة العملية 2</div><button onclick="ask()">تقديم</button>'}
 function ask(){const d=document.createElement('div');d.setAttribute('role','dialog');d.innerHTML='هل أنت متأكد من التقديم؟ <button onclick="done()">تقديم</button>';document.body.append(d)}
 function done(){fetch('/applied');M.textContent='تم التقديم بنجاح'}
 </script>`;
@@ -35,7 +35,7 @@ function done(){fetch('/applied');M.textContent='تم التقديم بنجاح'
   await sw.evaluate((t) => chrome.storage.local.set({ token: t }), TOKEN);
   for (let i = 0; i < 40 && !bridge.connected(); i++) { await sw.evaluate(() => connect()).catch(() => {}); await new Promise(r => setTimeout(r, 500)); }
   if (!bridge.connected()) throw new Error('not connected');
-  const prof = { fullName: 'T', titles: ['مهندس زراعي'], cities: ['الرياض'], exclude: [], blocked: [], maxYears: 5, minSalary: 0 };
+  const prof = { fullName: 'T', titles: ['مهندس زراعي'], cities: ['الرياض'], exclude: [], blocked: [], maxYears: 5, minSalary: 9000 };
   const d = drivers.chrome(bridge, 'CV.pdf'); const logs = []; const seen = new Set();
   const go = () => jadarat.run(d, prof, { limit: 5, isKnown: id => seen.has(id), log: m => logs.push(m), onResult: r => seen.add(r.job.id) });
   const n0 = ctx.pages().length; await bridge.call('openJadarat', {}, 15000); let opened = false;

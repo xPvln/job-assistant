@@ -21,6 +21,20 @@ const PAGES = {
   '/in/test-user/details/skills/': shell('<a href="/in/test-user/details/skills/edit/forms/1/" aria-label="Edit Softscape skill">x</a>'),
   '/in/test-user/skills/edit/forms/new/': shell(`<dialog open><input aria-label="Skill*" role="combobox" oninput="document.getElementById('lb').innerHTML='<li role=option>'+this.value+'</li><li role=option>Other</li>'"><ul role=listbox id=lb></ul><button onclick="fetch('/__saved?skill:'+document.querySelector('input').value);this.closest('dialog').close()">حفظ</button></dialog>`)
 };
+// the forms as LinkedIn builds them today: no labels on the boxes, month / year lists, a tick for "current"
+const months = '<option value="">Month</option>' + Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">m${i + 1}</option>`).join(''); const years = '<option value="">Year</option>' + Array.from({ length: 30 }, (_, i) => `<option value="${2026 - i}">${2026 - i}</option>`).join('');
+const inp = (l) => `<div><p>${l}</p><div><input type="text" oninput="document.getElementById('lb')?.remove();const u=document.createElement('ul');u.id='lb';u.innerHTML='<li role=option>'+this.value+'</li><li role=option>'+this.value+' Group</li>';u.onclick=()=>u.remove();this.after(u)"></div></div>`;
+const sv = (k) => `<button onclick="const d=this.closest('dialog');fetch('/__saved?${k}:'+encodeURIComponent(JSON.stringify({i:[...d.querySelectorAll('input[type=text]')].map(x=>x.value),s:[...d.querySelectorAll('select')].map(x=>x.value),c:[...d.querySelectorAll('input[type=checkbox]')].map(x=>x.checked),t:d.querySelector('[contenteditable]')?.innerText})));d.close()">حفظ</button>`;
+const D = (h, k) => shell(`<dialog open>${h}${sv(k)}</dialog>`);
+const row = (k, id, t) => `<div><div><a href="/in/test-user/details/${k}/edit/forms/${id}/">${t}</a><a aria-label="Edit" href="/in/test-user/details/${k}/edit/forms/${id}/">e</a></div></div>`;
+Object.assign(PAGES, {
+  '/in/test-user/details/experience/': shell(`<a href="/in/test-user/details/experience/edit/forms/new/">+</a><section>${row('experience', 11, 'Sales Representative Najd Trading Co. Aug 2026 - Present')}${row('experience', 12, 'Old Role Old Firm 2019 ' + 'x '.repeat(100))}</section>`),
+  '/in/test-user/details/education/': shell(''), '/in/test-user/details/languages/': shell(row('languages', 5, 'Arabic Native')), '/in/test-user/details/certifications/': shell(''),
+  '/in/test-user/details/experience/edit/forms/new/': D(`<label>notify<input type="checkbox"></label>${inp('المسمى الوظيفي*')}${inp('المنظمة*')}${inp('الموقع')}<select><option value="">x</option><option value="LocationType_ON_SITE">On-site</option></select><div><input id=cur type="checkbox" checked aria-label="أعمل هنا حاليًا"></div><select>${months}</select><select>${years}</select><div id=end></div><div><input type=checkbox><span>إنهاء المنصب الحالي</span></div><div contenteditable="true" role="textbox" aria-label="Highlights, maximum 2,000 characters"></div><script>const E=()=>{document.getElementById('end').innerHTML=document.getElementById('cur').checked?'':'<select>${months}</select><select>${years}</select>'};document.getElementById('cur').onchange=E;E()</script>`, 'exp'),
+  '/in/test-user/details/experience/edit/forms/11/': D('<div contenteditable="true" role="textbox" aria-label="Highlights, maximum 2,000 characters"></div>', 'desc'),
+  '/in/test-user/details/education/edit/forms/new/': D(`${inp('School*')}${inp('Degree')}${inp('Field')}<select>${months}</select><select>${years}</select><select>${months}</select><select>${years}</select>`, 'edu'),
+  '/in/test-user/details/languages/edit/forms/new/': D(`${inp('Language*')}<select><option value="">x</option><option value="LanguageProficiency_LIMITED_WORKING">a</option><option value="LanguageProficiency_PROFESSIONAL_WORKING">b</option><option value="LanguageProficiency_NATIVE_OR_BILINGUAL">c</option></select>`, 'lang')
+});
 (async () => {
   const saved = [];
   bridge.start({ token: () => TOKEN });
@@ -36,11 +50,15 @@ const PAGES = {
   const d = drivers.chrome(bridge, 'CV.pdf');
   const cur = await LP.read(d);
   console.log('READ', JSON.stringify(cur));
-  const res = await LP.apply(d, { headline: 'Landscape Engineer | Riyadh', about: 'About me text.', skills: ['Irrigation Systems'], photo, banner: null }, (t) => console.log('  ', t));
+  const cv = { experience: [{ role: 'Sales Representative', company: 'Najd Trading Co.', from: 'Aug 2026', to: 'Present', bullets: ['Promote products.', 'Visit clients.'] }, { role: 'Event Specialist', company: 'Sample League', from: 'Jul 2025', to: 'Sep 2025', bullets: ['Coordinate events.'] }], education: [{ school: 'King Faisal University', degree: "Bachelor's Degree in Business", year: '2025' }], languages: ['Arabic : Native', 'English : Very Good'], certs: [] };
+  const miss = LP.missing(cur, cv); console.log('MISSING', JSON.stringify(miss)); const rep = LP.audit(cur, { titles: ['Sales Representative'] }, cv, miss); console.log('SCORE', rep.score);
+  const res = await LP.apply(d, { headline: 'Landscape Engineer | Riyadh', about: 'About me text.', skills: ['Irrigation Systems'], photo, banner: null, ...miss }, (t) => console.log('  ', t));
   console.log('SAVED', JSON.stringify(saved));
   const blocked = await bridge.call('armFile', { path: '/etc/passwd' }, 10000).then(() => false, e => /blocked file/.test(e.message));
   console.log('ARMFILE /etc/passwd blocked:', blocked);
-  const ok = blocked && res.every(r => r.ok) && saved.some(x => x.startsWith('Landscape Engineer')) && saved.includes('About me text.') && saved.includes('skill:Irrigation Systems') && saved.includes('photo:photo-0123456789ab.jpg');
+  const got = (k) => { const x = saved.find(v => v.startsWith(k + ':')); return x ? JSON.parse(x.slice(k.length + 1)) : null; }; const e = got('exp'), de = got('desc'), ed = got('edu'), la = got('lang');
+  const full = e && e.i[0] === 'Event Specialist' && e.i[1] === 'Sample League' && JSON.stringify(e.s.slice(-4)) === '["7","2025","9","2025"]' && e.c[1] === false && e.c[2] === false && /Coordinate events/.test(e.t) && /Promote products[\s\S]*Visit clients/.test(de.t) && ed.i[0] === 'King Faisal University' && ed.s[3] === '2025' && la.i[0] === 'English' && la.s[0] === 'LanguageProficiency_PROFESSIONAL_WORKING' && miss.languages.length === 1;
+  const ok = full && blocked && res.every(r => r.ok) && saved.some(x => x.startsWith('Landscape Engineer')) && saved.includes('About me text.') && saved.includes('skill:Irrigation Systems') && saved.includes('photo:photo-0123456789ab.jpg');
   console.log(ok ? 'LIPROFILE E2E PASS' : 'LIPROFILE E2E FAIL');
   await d.close(); await ctx.close(); process.exit(ok ? 0 : 1);
 })().catch(e => { console.error(e); process.exit(1); });
