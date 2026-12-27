@@ -19,7 +19,7 @@ assert.ok(r.asked.includes('job1.duties') && !r.asked.includes('job0.left') && r
 assert.strictEqual(a['job0.company'], 'شركة الواحة'); assert.strictEqual(a.years, '5');
 const o = I.toProfile(a); assert.deepStrictEqual(o.blocked, ['شركة ألف', 'شركة الواحة']); assert.strictEqual(o.noticeDays, 0);
 const text = I.toText(a); assert.ok(text.includes('Current job: مهندس زراعي at شركة الواحة') && text.includes('NO experience in: hardscape'));
-const made = I.toCv(a, p, null); assert.strictEqual(made.experience.length, 2); assert.strictEqual(made.experience[0].to, '');
+const made = I.toCv(a, p, null); assert.strictEqual(made.experience.length, 2); assert.strictEqual(made.experience[0].to, 'Present');
 // no experience: short path; and salary number path
 const f = run(null, { hasExp: 'لا', salaryRule: 'اكتب رقم', salary: '9,000', years: 'x' });
 assert.ok(f.asked.includes('training') && !f.asked.some(x => x.startsWith('job'))); assert.strictEqual(I.toProfile(f.iv.a).expectedSalary, '9000'); assert.strictEqual(I.toProfile(f.iv.a).yearsExp, 0);

@@ -25,4 +25,6 @@ assert.strictEqual(f.looksSaudi({ title: 'Landscape Engineer', text: 'Example De
 assert.strictEqual(f.looksSaudi({ title: 'مهندس زراعي', text: '' }, 'hr@company.com.sa'), true);
 assert.strictEqual(f.looksSaudi({ title: 'مهندس زراعي', text: 'للعمل في المملكة' }, 'x@gmail.com'), true);
 assert.strictEqual(f.looksSaudi({ title: 'مهندس زراعي', text: 'فرصة في المملكة المتحدة' }, 'x@gmail.com'), false);
+assert.strictEqual(f.evaluate({ title: 'مهندس زراعي', city: 'الرياض', text: 'رقم الإعلان 734521 الراتب 7,500 الى 8,000 ريال', salaryMax: 8000 }, profile).ok, false);
+assert.strictEqual(f.evaluate({ title: 'مهندس زراعي', city: 'الرياض', text: 'رقم الإعلان 2027 ريال', salaryMax: null }, profile).ok, true);
 console.log('filters: all tests passed');
